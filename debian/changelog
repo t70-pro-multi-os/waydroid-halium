@@ -1,4 +1,4 @@
-waydroid (1.1.1) xenial; urgency=medium
+waydroid (1.1.1-0ubports1) xenial; urgency=medium
 
   * lxc: Include tmp runtime dirs to container
   * session: Move waydroid user data to XDG_DATA_HOME
