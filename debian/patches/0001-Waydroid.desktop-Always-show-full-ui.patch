@@ -1,0 +1,28 @@
+From c5a21ae8e096c3d53c8982741fc0dbf46410508a Mon Sep 17 00:00:00 2001
+From: Jami Kettunen <jami.kettunen@protonmail.com>
+Date: Wed, 7 Dec 2022 16:04:00 +0200
+Subject: [PATCH 1/2] Waydroid.desktop: Always show-full-ui
+
+The first-launch GTK3 UI isn't exactly ideal for mobile devices,
+especially Ubuntu Touch as the UI has no scaling, no osk integration,
+combo-boxes that don't seem to like working properly with touch input.
+Lomiri also doesn't seem to deal properly with GTK window shadows
+together with the fullscreen/maximized window getting cut off.
+---
+ data/Waydroid.desktop | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/data/Waydroid.desktop b/data/Waydroid.desktop
+index 4a4521d..df05c5f 100644
+--- a/data/Waydroid.desktop
++++ b/data/Waydroid.desktop
+@@ -1,5 +1,5 @@
+ [Desktop Entry]
+ Type=Application
+ Name=Waydroid
+-Exec=waydroid first-launch
++Exec=waydroid show-full-ui
+ Icon=/usr/lib/waydroid/data/AppIcon.png
+-- 
+2.38.1
+
