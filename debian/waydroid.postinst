@@ -6,16 +6,10 @@ configure() {
 		# Update configs
 		waydroid upgrade -o
 	else
-		WRITABLE_PATHS="/etc/system-image/writable-paths"
-		if ! grep -q "/var/lib/waydroid" $WRITABLE_PATHS; then
-			echo "# Waydroid" >> $WRITABLE_PATHS
-			echo "/var/lib/waydroid                       auto                    persistent  none        none" >> $WRITABLE_PATHS
-		fi
 		mkdir -p /var/lib/waydroid
 		if [ -d /userdata/system-data ]; then
 			# Installing on device, make /var/lib/waydroid writable before reboot
 			mkdir -p /userdata/system-data/var/lib/waydroid
-			chmod 777 /userdata/system-data/var/lib/waydroid
 			mount -o bind /userdata/system-data/var/lib/waydroid /var/lib/waydroid
 		fi
 	fi
