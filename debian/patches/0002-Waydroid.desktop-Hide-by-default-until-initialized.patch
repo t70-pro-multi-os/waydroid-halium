@@ -1,0 +1,113 @@
+From 4856d20a4d4604a207df6d4c60a5217d9e65d891 Mon Sep 17 00:00:00 2001
+From: Jami Kettunen <jami.kettunen@protonmail.com>
+Date: Sat, 28 Jan 2023 00:12:46 +0200
+Subject: [PATCH 2/3] Waydroid.desktop: Hide by default until initialized
+
+---
+ data/Waydroid.desktop          |  1 +
+ tools/actions/initializer.py   |  4 ++++
+ tools/services/user_manager.py | 39 +++++++++++++++++-----------------
+ 3 files changed, 25 insertions(+), 19 deletions(-)
+
+diff --git a/data/Waydroid.desktop b/data/Waydroid.desktop
+index 4462ed7..ead0966 100644
+--- a/data/Waydroid.desktop
++++ b/data/Waydroid.desktop
+@@ -1,6 +1,7 @@
+ [Desktop Entry]
+ Type=Application
+ Name=Waydroid
++NoDisplay=true
+ Exec=waydroid show-full-ui
+ Icon=waydroid
+ X-Purism-FormFactor=Workstation;Mobile;
+diff --git a/tools/actions/initializer.py b/tools/actions/initializer.py
+index d886fa1..2d8a856 100644
+--- a/tools/actions/initializer.py
++++ b/tools/actions/initializer.py
+@@ -3,6 +3,7 @@
+ import logging
+ import os
+ from tools import helpers
++from tools.services.user_manager import makeWaydroidDesktopFile
+ import tools.config
+ 
+ import sys
+@@ -143,6 +144,9 @@ def init(args):
+                     initializer_service.Done()
+             except dbus.DBusException:
+                 pass
++
++        args.apps_dir = "/home/phablet/.local/share/applications" # required hack for UT since this runs as root
++        makeWaydroidDesktopFile(args, False)
+     else:
+         logging.info("Already initialized")
+ 
+diff --git a/tools/services/user_manager.py b/tools/services/user_manager.py
+index 5e03d25..511234c 100644
+--- a/tools/services/user_manager.py
++++ b/tools/services/user_manager.py
+@@ -9,6 +9,24 @@ from tools.interfaces import IPlatform
+ 
+ stopping = False
+ 
++def makeWaydroidDesktopFile(args, hide):
++    desktop_file_path = args.apps_dir + "/Waydroid.desktop"
++    if os.path.isfile(desktop_file_path):
++        os.remove(desktop_file_path)
++    lines = ["[Desktop Entry]", "Type=Application"]
++    lines.append("Name=Waydroid")
++    lines.append("Exec=waydroid show-full-ui")
++    lines.append("X-Purism-FormFactor=Workstation;Mobile;")
++    if hide:
++        lines.append("NoDisplay=true")
++    lines.append("Icon=waydroid")
++    desktop_file = open(desktop_file_path, "w")
++    for line in lines:
++        desktop_file.write(line + "\n")
++    desktop_file.close()
++    os.chown(desktop_file_path, 32011, 32011) # phablet user on Ubuntu Touch
++    os.chmod(desktop_file_path, 0o755)
++
+ def start(args, session, unlocked_cb=None):
+ 
+     def makeDesktopFile(appInfo):
+@@ -35,23 +53,6 @@ def start(args, session, unlocked_cb=None):
+             os.chmod(desktop_file_path, 0o755)
+             return 0
+ 
+-    def makeWaydroidDesktopFile(hide):
+-        desktop_file_path = args.apps_dir + "/Waydroid.desktop"
+-        if os.path.isfile(desktop_file_path):
+-            os.remove(desktop_file_path)
+-        lines = ["[Desktop Entry]", "Type=Application"]
+-        lines.append("Name=Waydroid")
+-        lines.append("Exec=waydroid show-full-ui")
+-        lines.append("X-Purism-FormFactor=Workstation;Mobile;")
+-        if hide:
+-            lines.append("NoDisplay=true")
+-        lines.append("Icon=waydroid")
+-        desktop_file = open(desktop_file_path, "w")
+-        for line in lines:
+-            desktop_file.write(line + "\n")
+-        desktop_file.close()
+-        os.chmod(desktop_file_path, 0o755)
+-
+     def userUnlocked(uid):
+         logging.info("Android with user {} is ready".format(uid))
+         args.waydroid_data = session["waydroid_data"]
+@@ -68,9 +69,9 @@ def start(args, session, unlocked_cb=None):
+                 makeDesktopFile(app)
+             multiwin = platformService.getprop("persist.waydroid.multi_windows", "false")
+             if multiwin == "false":
+-                makeWaydroidDesktopFile(False)
++                makeWaydroidDesktopFile(args, False)
+             else:
+-                makeWaydroidDesktopFile(True)
++                makeWaydroidDesktopFile(args, True)
+         if unlocked_cb:
+             unlocked_cb()
+ 
+-- 
+2.39.1
+
