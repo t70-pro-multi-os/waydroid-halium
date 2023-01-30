@@ -1,3 +1,12 @@
+waydroid (1.3.4+git20230131-ubports1) focal; urgency=medium
+
+  * Import upstream commit 807341e into UBports
+  * Drop waydroid.postinst
+  * Properly switch to dh version 12
+  * Update configs upon start of waydroid-container.service
+
+ -- Jami Kettunen <jami.kettunen@protonmail.com>  Tue, 31 Jan 2023 17:26:04 +0200
+
 waydroid (1.3.4+git20230128-ubports1) focal; urgency=medium
 
   * Import upstream commit a8a93fd into UBports
