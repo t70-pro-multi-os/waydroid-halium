@@ -17,7 +17,8 @@ Depends: ${misc:Depends},
          python3-gbinder,
          python3-gi,
          python3-dbus,
-         dbus
+         dbus,
+         waydroid-sensors
 Description: Android™ application support
  waydroid allows running a separate Android™ environment
  confined to a LXC container.
