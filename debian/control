@@ -1,5 +1,5 @@
 Source: waydroid
-Maintainer: Erfan Abdi <erfangplus@gmail.com>
+Maintainer: Jami Kettunen <jami.kettunen@protonmail.com>
 Section: misc
 Priority: optional
 Build-Depends: debhelper-compat (= 12),
