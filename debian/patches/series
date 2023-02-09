@@ -1,4 +1,2 @@
-0001-Waydroid.desktop-Always-show-full-ui.patch
-0002-Waydroid.desktop-Hide-by-default-until-initialized.patch
-0003-Waydroid.desktop-Hardcode-absolute-icon-path.patch
-0004-systemd-Update-configs-upon-start-of-waydroid-contai.patch
+0001-systemd-Update-configs-upon-start-of-waydroid-contai.patch
+0002-.desktop-Various-tweaks-fixes-for-Ubuntu-Touch.patch

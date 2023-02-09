@@ -1,7 +1,7 @@
-From e108934a1f125333a080afae4b4d5a828c5d240e Mon Sep 17 00:00:00 2001
+From 54093503d0718f42dcb3d26d37a061f2a8d45a75 Mon Sep 17 00:00:00 2001
 From: Jami Kettunen <jami.kettunen@protonmail.com>
 Date: Mon, 30 Jan 2023 02:22:17 +0200
-Subject: [PATCH] systemd: Update configs upon start of
+Subject: [PATCH 1/2] systemd: Update configs upon start of
  waydroid-container.service
 
 ---
