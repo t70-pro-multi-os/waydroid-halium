@@ -1,0 +1,46 @@
+From 92ac90061532532ecd9a6b5519a17ebc47a5a521 Mon Sep 17 00:00:00 2001
+From: Alfred Neumayer <dev.beidl@gmail.com>
+Date: Tue, 29 Aug 2023 21:22:21 +0200
+Subject: [PATCH] container_manager: Keep schedtune cgroup around in case
+ nesting is supported
+
+Certain devices with Ubunutu Touch make use of the schedtune cgroup boosting mechanism,
+allowing for better performance system-wide with very little tweaking.
+Some devices have trouble using this cgroup in a regular GNU/Linux setting because
+their kernels are not carrying the necessary kernel patch for enabling nesting. [1]
+
+To please both those that want Waydroid to stop dropping their performance as well as
+those having unpatched kernels, probe the capability to nest schedtune cgroups.
+
+[1]: https://gitlab.com/ubports/porting/reference-device-ports/android9/google-pixel-3a/android_kernel_google_bonito/-/commit/6452429d1f1dbdc9e1e310e82cc18664f2d1b56d
+---
+ tools/actions/container_manager.py | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/tools/actions/container_manager.py b/tools/actions/container_manager.py
+index 1304b62..bcefc08 100644
+--- a/tools/actions/container_manager.py
++++ b/tools/actions/container_manager.py
+@@ -146,9 +146,20 @@ def do_start(args, session):
+     if which("start"):
+         command = ["start", "cgroup-lite"]
+         tools.helpers.run.user(args, command, check=False)
++
++    # Keep schedtune around in case nesting is supported
+     if os.path.ismount("/sys/fs/cgroup/schedtune"):
+-        command = ["umount", "-l", "/sys/fs/cgroup/schedtune"]
+-        tools.helpers.run.user(args, command, check=False)
++        try:
++            os.mkdir("/sys/fs/cgroup/schedtune/probe0")
++            os.mkdir("/sys/fs/cgroup/schedtune/probe0/probe1")
++        except:
++            command = ["umount", "-l", "/sys/fs/cgroup/schedtune"]
++            tools.helpers.run.user(args, command, check=False)
++        finally:
++            if os.path.exists("/sys/fs/cgroup/schedtune/probe0/probe1"):
++                os.rmdir("/sys/fs/cgroup/schedtune/probe0/probe1")
++            if os.path.exists("/sys/fs/cgroup/schedtune/probe0"):
++                os.rmdir("/sys/fs/cgroup/schedtune/probe0")
+ 
+     #TODO: remove NFC hacks
+     if which("stop"):

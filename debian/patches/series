@@ -1,2 +1,3 @@
 0001-systemd-Update-configs-upon-start-of-waydroid-contai.patch
 0002-.desktop-Various-tweaks-fixes-for-Ubuntu-Touch.patch
+0003-container_manager-Keep-schedtune-cgroup-around-in-ca.patch
