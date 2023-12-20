@@ -24,9 +24,9 @@ diff --git a/data/Waydroid.desktop b/data/Waydroid.desktop
 index 5a54453..1ff2e0e 100644
 --- a/data/Waydroid.desktop
 +++ b/data/Waydroid.desktop
-@@ -4,3 +4,4 @@ Name=Waydroid
- Exec=waydroid first-launch
+@@ -5,3 +5,4 @@ Exec=waydroid first-launch
  Icon=waydroid
+ Categories=X-WayDroid-App;
  X-Purism-FormFactor=Workstation;Mobile;
 +NoDisplay=true
 diff --git a/tools/actions/initializer.py b/tools/actions/initializer.py
@@ -52,10 +52,10 @@ index ed885f5..d276f8d 100644
          logging.info("Already initialized")
  
 diff --git a/tools/services/user_manager.py b/tools/services/user_manager.py
-index 5e03d25..13d38c4 100644
+index 8e7e982..2e561d6 100644
 --- a/tools/services/user_manager.py
 +++ b/tools/services/user_manager.py
-@@ -9,6 +9,25 @@ from tools.interfaces import IPlatform
+@@ -10,6 +10,25 @@ from tools.interfaces import IPlatform
  
  stopping = False
  
@@ -63,65 +63,61 @@ index 5e03d25..13d38c4 100644
 +    desktop_file_path = args.apps_dir + "/Waydroid.desktop"
 +    if os.path.isfile(desktop_file_path):
 +        os.remove(desktop_file_path)
-+    lines = ["[Desktop Entry]", "Type=Application"]
-+    lines.append("Name=Waydroid")
-+    lines.append("Exec=waydroid show-full-ui")
-+    lines.append("X-Purism-FormFactor=Workstation;Mobile;")
-+    lines.append("X-Lomiri-Supported-Orientations=portrait;")
-+    if hide:
-+        lines.append("NoDisplay=true")
-+    lines.append("Icon=/usr/share/icons/hicolor/512x512/apps/waydroid.png")
-+    desktop_file = open(desktop_file_path, "w")
-+    for line in lines:
-+        desktop_file.write(line + "\n")
-+    desktop_file.close()
++    with open(desktop_file_path, "w") as desktop_file:
++        desktop_file.write(f"""\
++[Desktop Entry]
++Type=Application
++Name=Waydroid
++Exec=waydroid show-full-ui
++X-Purism-FormFactor=Workstation;Mobile;
++X-Lomiri-Supported-Orientations=portrait;
++{"NoDisplay=true" if hide else ""}
++Icon=/usr/share/icons/hicolor/512x512/apps/waydroid.png
++""")
++    
 +    os.chown(desktop_file_path, 32011, 32011) # phablet user on Ubuntu Touch
-+    os.chmod(desktop_file_path, 0o755)
++    os.chmod(desktop_file_path, 0o644)
 +
  def start(args, session, unlocked_cb=None):
+     waydroid_data = session["waydroid_data"]
+     apps_dir = session["xdg_data_home"] + "/applications/"
+@@ -38,6 +58,7 @@ Exec=waydroid app launch {packageName}
+ Icon={waydroid_data}/icons/{packageName}.png
+ Categories=X-WayDroid-App;
+ X-Purism-FormFactor=Workstation;Mobile;
++X-Lomiri-Supported-Orientations=portrait;
+ Actions=app_settings;
  
-     def makeDesktopFile(appInfo):
-@@ -28,6 +47,7 @@ def start(args, session, unlocked_cb=None):
-             lines.append("Exec=waydroid app launch " + packageName)
-             lines.append("Icon=" + args.waydroid_data + "/icons/" + packageName + ".png")
-             lines.append("X-Purism-FormFactor=Workstation;Mobile;")
-+            lines.append("X-Lomiri-Supported-Orientations=portrait;")
-             desktop_file = open(desktop_file_path, "w")
-             for line in lines:
-                 desktop_file.write(line + "\n")
-@@ -35,23 +55,6 @@ def start(args, session, unlocked_cb=None):
-             os.chmod(desktop_file_path, 0o755)
+ [Desktop Action app_settings]
+@@ -47,22 +68,6 @@ Icon={waydroid_data}/icons/com.android.settings.png
+ """)
              return 0
  
 -    def makeWaydroidDesktopFile(hide):
--        desktop_file_path = args.apps_dir + "/Waydroid.desktop"
+-        desktop_file_path = apps_dir + "/Waydroid.desktop"
 -        if os.path.isfile(desktop_file_path):
 -            os.remove(desktop_file_path)
--        lines = ["[Desktop Entry]", "Type=Application"]
--        lines.append("Name=Waydroid")
--        lines.append("Exec=waydroid show-full-ui")
--        lines.append("X-Purism-FormFactor=Workstation;Mobile;")
--        if hide:
--            lines.append("NoDisplay=true")
--        lines.append("Icon=waydroid")
--        desktop_file = open(desktop_file_path, "w")
--        for line in lines:
--            desktop_file.write(line + "\n")
--        desktop_file.close()
--        os.chmod(desktop_file_path, 0o755)
+-        with open(desktop_file_path, "w") as desktop_file:
+-            desktop_file.write(f"""\
+-[Desktop Entry]
+-Type=Application
+-Name=Waydroid
+-Exec=waydroid show-full-ui
+-Categories=X-WayDroid-App;
+-X-Purism-FormFactor=Workstation;Mobile;
+-Icon=waydroid
+-NoDisplay={str(hide).lower()}
+-""")
 -
      def userUnlocked(uid):
          logging.info("Android with user {} is ready".format(uid))
-         args.waydroid_data = session["waydroid_data"]
-@@ -68,9 +71,9 @@ def start(args, session, unlocked_cb=None):
+ 
+@@ -76,7 +81,7 @@ NoDisplay={str(hide).lower()}
+             for app in appsList:
                  makeDesktopFile(app)
              multiwin = platformService.getprop("persist.waydroid.multi_windows", "false")
-             if multiwin == "false":
--                makeWaydroidDesktopFile(False)
-+                makeWaydroidDesktopFile(args, False)
-             else:
--                makeWaydroidDesktopFile(True)
-+                makeWaydroidDesktopFile(args, True)
+-            makeWaydroidDesktopFile(multiwin == "true")
++            makeWaydroidDesktopFile(args, multiwin == "true")
          if unlocked_cb:
              unlocked_cb()
  
