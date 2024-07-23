@@ -1,4 +1,3 @@
-From b97600ad9365f7b3892b1026eef85e444c8cb6b9 Mon Sep 17 00:00:00 2001
 From: Jami Kettunen <jami.kettunen@protonmail.com>
 Date: Tue, 7 Feb 2023 04:25:37 +0200
 Subject: [PATCH 2/2] *.desktop: Various tweaks/fixes for Ubuntu Touch
@@ -16,12 +15,12 @@ Subject: [PATCH 2/2] *.desktop: Various tweaks/fixes for Ubuntu Touch
   Trying to rotate the whole Waydroid window doesn't work and just
 ---
  data/Waydroid.desktop          |  1 +
- tools/actions/initializer.py   |  4 ++++
- tools/services/user_manager.py | 41 ++++++++++++++++++----------------
- 3 files changed, 27 insertions(+), 19 deletions(-)
+ tools/actions/initializer.py   |  7 +++++++
+ tools/services/user_manager.py | 38 +++++++++++++++++++++-----------------
+ 3 files changed, 29 insertions(+), 17 deletions(-)
 
 diff --git a/data/Waydroid.desktop b/data/Waydroid.desktop
-index 5a54453..1ff2e0e 100644
+index 6d7dd98..191ceff 100644
 --- a/data/Waydroid.desktop
 +++ b/data/Waydroid.desktop
 @@ -5,3 +5,4 @@ Exec=waydroid first-launch
@@ -30,7 +29,7 @@ index 5a54453..1ff2e0e 100644
  X-Purism-FormFactor=Workstation;Mobile;
 +NoDisplay=true
 diff --git a/tools/actions/initializer.py b/tools/actions/initializer.py
-index ed885f5..d276f8d 100644
+index 41a0be3..5d041aa 100644
 --- a/tools/actions/initializer.py
 +++ b/tools/actions/initializer.py
 @@ -3,6 +3,7 @@
@@ -41,26 +40,29 @@ index ed885f5..d276f8d 100644
  import tools.config
  
  import sys
-@@ -151,6 +152,9 @@ def init(args):
+@@ -151,6 +152,12 @@ def init(args):
                      initializer_service.Done()
              except dbus.DBusException:
                  pass
 +
-+        args.apps_dir = "/home/phablet/.local/share/applications" # required hack for UT since this runs as root
-+        makeWaydroidDesktopFile(args, False)
++        # Ubuntu Touch: we want to create Waydroid desktop icon at the time of
++        # initialization. But since 'waydroid init' runs as root, we need to
++        # hardcode 'apps_dir' path.
++        apps_dir = "/home/phablet/.local/share/applications"
++        makeWaydroidDesktopFile(apps_dir, False)
      else:
          logging.info("Already initialized")
  
 diff --git a/tools/services/user_manager.py b/tools/services/user_manager.py
-index 8e7e982..2e561d6 100644
+index 8e7e982..92ed576 100644
 --- a/tools/services/user_manager.py
 +++ b/tools/services/user_manager.py
 @@ -10,6 +10,25 @@ from tools.interfaces import IPlatform
  
  stopping = False
  
-+def makeWaydroidDesktopFile(args, hide):
-+    desktop_file_path = args.apps_dir + "/Waydroid.desktop"
++def makeWaydroidDesktopFile(apps_dir, hide):
++    desktop_file_path = apps_dir + "/Waydroid.desktop"
 +    if os.path.isfile(desktop_file_path):
 +        os.remove(desktop_file_path)
 +    with open(desktop_file_path, "w") as desktop_file:
@@ -81,7 +83,7 @@ index 8e7e982..2e561d6 100644
  def start(args, session, unlocked_cb=None):
      waydroid_data = session["waydroid_data"]
      apps_dir = session["xdg_data_home"] + "/applications/"
-@@ -38,6 +58,7 @@ Exec=waydroid app launch {packageName}
+@@ -38,6 +57,7 @@ Exec=waydroid app launch {packageName}
  Icon={waydroid_data}/icons/{packageName}.png
  Categories=X-WayDroid-App;
  X-Purism-FormFactor=Workstation;Mobile;
@@ -89,7 +91,7 @@ index 8e7e982..2e561d6 100644
  Actions=app_settings;
  
  [Desktop Action app_settings]
-@@ -47,22 +68,6 @@ Icon={waydroid_data}/icons/com.android.settings.png
+@@ -47,22 +67,6 @@ Icon={waydroid_data}/icons/com.android.settings.png
  """)
              return 0
  
@@ -112,15 +114,12 @@ index 8e7e982..2e561d6 100644
      def userUnlocked(uid):
          logging.info("Android with user {} is ready".format(uid))
  
-@@ -76,7 +81,7 @@ NoDisplay={str(hide).lower()}
+@@ -76,7 +80,7 @@ NoDisplay={str(hide).lower()}
              for app in appsList:
                  makeDesktopFile(app)
              multiwin = platformService.getprop("persist.waydroid.multi_windows", "false")
 -            makeWaydroidDesktopFile(multiwin == "true")
-+            makeWaydroidDesktopFile(args, multiwin == "true")
++            makeWaydroidDesktopFile(apps_dir, multiwin == "true")
          if unlocked_cb:
              unlocked_cb()
  
--- 
-2.39.1
-
