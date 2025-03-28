@@ -1,3 +1,11 @@
+waydroid (1.5.1-0ubports1) noble; urgency=medium
+
+  * New upstream release v1.5.1
+  * Most importantly provides proper support for upcoming Android 13 images
+  * Hide semi-broken per-app launchers by default for now
+
+ -- Jami Kettunen <jami.kettunen@protonmail.com>  Mon, 31 Mar 2025 14:49:48 +0300
+
 waydroid (1.4.2-0ubports1) UNRELEASED; urgency=unknown
 
   * New upstream release v1.4.2 

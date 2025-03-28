@@ -1,0 +1,81 @@
+From 1ad1325badfecbc84775401c9fee3d6394d857e8 Mon Sep 17 00:00:00 2001
+From: Jami Kettunen <jami.kettunen@protonmail.com>
+Date: Fri, 21 Mar 2025 15:39:15 +0200
+Subject: [PATCH 2/4] user_manager: Add makeWaydroidDesktopFile as part of API
+
+This will be used by the upcoming Ubuntu Touch -specific bits and
+simplifies maintenance to have it clearly separated from the rest.
+---
+ tools/services/user_manager.py | 42 +++++++++++++++++-----------------
+ 1 file changed, 21 insertions(+), 21 deletions(-)
+
+diff --git a/tools/services/user_manager.py b/tools/services/user_manager.py
+index dbde361..69d3e5c 100644
+--- a/tools/services/user_manager.py
++++ b/tools/services/user_manager.py
+@@ -10,6 +10,26 @@ from tools.interfaces import IPlatform
+ 
+ stopping = False
+ 
++def makeWaydroidDesktopFile(apps_dir, hide):
++    desktop_file_path = apps_dir + "/Waydroid.desktop"
++    # If the user has set the desktop file as read-only, we won't replace it
++    if os.path.isfile(desktop_file_path) and not os.access(desktop_file_path, os.W_OK):
++        logging.info(f"Desktop file '{desktop_file_path}' is not writeable, not updating it")
++    else:
++        if os.path.isfile(desktop_file_path):
++            os.remove(desktop_file_path)
++        with open(desktop_file_path, "w") as desktop_file:
++            desktop_file.write(f"""\
++[Desktop Entry]
++Type=Application
++Name=Waydroid
++Exec=waydroid show-full-ui
++Categories=X-WayDroid-App;
++X-Purism-FormFactor=Workstation;Mobile;
++Icon=waydroid
++NoDisplay={str(hide).lower()}
++""")
++
+ def start(args, session, unlocked_cb=None):
+     waydroid_data = session["waydroid_data"]
+     apps_dir = session["xdg_data_home"] + "/applications/"
+@@ -47,26 +67,6 @@ Icon={waydroid_data}/icons/com.android.settings.png
+ """)
+             return 0
+ 
+-    def makeWaydroidDesktopFile(hide):
+-        desktop_file_path = apps_dir + "/Waydroid.desktop"
+-        # If the user has set the desktop file as read-only, we won't replace it
+-        if os.path.isfile(desktop_file_path) and not os.access(desktop_file_path, os.W_OK):
+-            logging.info(f"Desktop file '{desktop_file_path}' is not writeable, not updating it")
+-        else:
+-            if os.path.isfile(desktop_file_path):
+-                os.remove(desktop_file_path)
+-            with open(desktop_file_path, "w") as desktop_file:
+-                desktop_file.write(f"""\
+-[Desktop Entry]
+-Type=Application
+-Name=Waydroid
+-Exec=waydroid show-full-ui
+-Categories=X-WayDroid-App;
+-X-Purism-FormFactor=Workstation;Mobile;
+-Icon=waydroid
+-NoDisplay={str(hide).lower()}
+-""")
+-
+     def userUnlocked(uid):
+         cfg = tools.config.load(args)
+         logging.info("Android with user {} is ready".format(uid))
+@@ -82,7 +82,7 @@ NoDisplay={str(hide).lower()}
+             for app in appsList:
+                 makeDesktopFile(app)
+             multiwin = platformService.getprop("persist.waydroid.multi_windows", "false")
+-            makeWaydroidDesktopFile(multiwin == "true")
++            makeWaydroidDesktopFile(apps_dir, multiwin == "true")
+         if unlocked_cb:
+             unlocked_cb()
+ 
+-- 
+2.49.0
+
