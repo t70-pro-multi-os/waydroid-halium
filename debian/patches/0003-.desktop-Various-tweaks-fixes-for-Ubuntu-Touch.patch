@@ -1,6 +1,7 @@
+From fe4e674aea56b9f4eb9ca292517b36046ba468df Mon Sep 17 00:00:00 2001
 From: Jami Kettunen <jami.kettunen@protonmail.com>
 Date: Tue, 7 Feb 2023 04:25:37 +0200
-Subject: [PATCH 2/2] *.desktop: Various tweaks/fixes for Ubuntu Touch
+Subject: [PATCH 3/4] *.desktop: Various tweaks/fixes for Ubuntu Touch
 
 - Waydroid.desktop: Hide by default until initialized
   Later we want to patch the first-launch to bring the user to System
@@ -13,11 +14,13 @@ Subject: [PATCH 2/2] *.desktop: Various tweaks/fixes for Ubuntu Touch
   Inherits=Humanity,ubuntu-mobile,hicolor,gnome
 - *.desktop: Limit orientation to portait on Lomiri
   Trying to rotate the whole Waydroid window doesn't work and just
+- waydroid.*.desktop: Hide semi-broken per-app launchers by default for
+  now
 ---
- data/Waydroid.desktop          |  1 +
- tools/actions/initializer.py   |  7 +++++++
- tools/services/user_manager.py | 38 +++++++++++++++++++++-----------------
- 3 files changed, 29 insertions(+), 17 deletions(-)
+ data/Waydroid.desktop          | 1 +
+ tools/actions/initializer.py   | 7 +++++++
+ tools/services/user_manager.py | 8 +++++++-
+ 3 files changed, 15 insertions(+), 1 deletion(-)
 
 diff --git a/data/Waydroid.desktop b/data/Waydroid.desktop
 index 6d7dd98..191ceff 100644
@@ -29,7 +32,7 @@ index 6d7dd98..191ceff 100644
  X-Purism-FormFactor=Workstation;Mobile;
 +NoDisplay=true
 diff --git a/tools/actions/initializer.py b/tools/actions/initializer.py
-index 41a0be3..5d041aa 100644
+index fdf67a3..d16a6d7 100644
 --- a/tools/actions/initializer.py
 +++ b/tools/actions/initializer.py
 @@ -3,6 +3,7 @@
@@ -40,7 +43,7 @@ index 41a0be3..5d041aa 100644
  import tools.config
  
  import sys
-@@ -151,6 +152,12 @@ def init(args):
+@@ -168,6 +169,12 @@ def init(args):
                      initializer_service.Done()
              except dbus.DBusException:
                  pass
@@ -54,72 +57,35 @@ index 41a0be3..5d041aa 100644
          logging.info("Already initialized")
  
 diff --git a/tools/services/user_manager.py b/tools/services/user_manager.py
-index 8e7e982..92ed576 100644
+index 69d3e5c..8e23809 100644
 --- a/tools/services/user_manager.py
 +++ b/tools/services/user_manager.py
-@@ -10,6 +10,25 @@ from tools.interfaces import IPlatform
- 
- stopping = False
- 
-+def makeWaydroidDesktopFile(apps_dir, hide):
-+    desktop_file_path = apps_dir + "/Waydroid.desktop"
-+    if os.path.isfile(desktop_file_path):
-+        os.remove(desktop_file_path)
-+    with open(desktop_file_path, "w") as desktop_file:
-+        desktop_file.write(f"""\
-+[Desktop Entry]
-+Type=Application
-+Name=Waydroid
-+Exec=waydroid show-full-ui
-+X-Purism-FormFactor=Workstation;Mobile;
+@@ -26,10 +26,14 @@ Name=Waydroid
+ Exec=waydroid show-full-ui
+ Categories=X-WayDroid-App;
+ X-Purism-FormFactor=Workstation;Mobile;
+-Icon=waydroid
 +X-Lomiri-Supported-Orientations=portrait;
-+{"NoDisplay=true" if hide else ""}
 +Icon=/usr/share/icons/hicolor/512x512/apps/waydroid.png
-+""")
-+    
+ NoDisplay={str(hide).lower()}
+ """)
+ 
 +    os.chown(desktop_file_path, 32011, 32011) # phablet user on Ubuntu Touch
 +    os.chmod(desktop_file_path, 0o644)
 +
  def start(args, session, unlocked_cb=None):
      waydroid_data = session["waydroid_data"]
      apps_dir = session["xdg_data_home"] + "/applications/"
-@@ -38,6 +57,7 @@ Exec=waydroid app launch {packageName}
+@@ -58,7 +62,9 @@ Exec=waydroid app launch {packageName}
  Icon={waydroid_data}/icons/{packageName}.png
  Categories=X-WayDroid-App;
  X-Purism-FormFactor=Workstation;Mobile;
 +X-Lomiri-Supported-Orientations=portrait;
  Actions=app_settings;
++NoDisplay=true
  
  [Desktop Action app_settings]
-@@ -47,22 +67,6 @@ Icon={waydroid_data}/icons/com.android.settings.png
- """)
-             return 0
- 
--    def makeWaydroidDesktopFile(hide):
--        desktop_file_path = apps_dir + "/Waydroid.desktop"
--        if os.path.isfile(desktop_file_path):
--            os.remove(desktop_file_path)
--        with open(desktop_file_path, "w") as desktop_file:
--            desktop_file.write(f"""\
--[Desktop Entry]
--Type=Application
--Name=Waydroid
--Exec=waydroid show-full-ui
--Categories=X-WayDroid-App;
--X-Purism-FormFactor=Workstation;Mobile;
--Icon=waydroid
--NoDisplay={str(hide).lower()}
--""")
--
-     def userUnlocked(uid):
-         logging.info("Android with user {} is ready".format(uid))
- 
-@@ -76,7 +80,7 @@ NoDisplay={str(hide).lower()}
-             for app in appsList:
-                 makeDesktopFile(app)
-             multiwin = platformService.getprop("persist.waydroid.multi_windows", "false")
--            makeWaydroidDesktopFile(multiwin == "true")
-+            makeWaydroidDesktopFile(apps_dir, multiwin == "true")
-         if unlocked_cb:
-             unlocked_cb()
- 
+ Name=App Settings
+-- 
+2.49.0
+
