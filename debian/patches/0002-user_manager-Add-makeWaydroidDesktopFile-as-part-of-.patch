@@ -1,7 +1,7 @@
-From 1ad1325badfecbc84775401c9fee3d6394d857e8 Mon Sep 17 00:00:00 2001
+From 226a0e504a22a474a588ae07c716022d6af0d273 Mon Sep 17 00:00:00 2001
 From: Jami Kettunen <jami.kettunen@protonmail.com>
 Date: Fri, 21 Mar 2025 15:39:15 +0200
-Subject: [PATCH 2/4] user_manager: Add makeWaydroidDesktopFile as part of API
+Subject: [PATCH 2/5] user_manager: Add makeWaydroidDesktopFile as part of API
 
 This will be used by the upcoming Ubuntu Touch -specific bits and
 simplifies maintenance to have it clearly separated from the rest.

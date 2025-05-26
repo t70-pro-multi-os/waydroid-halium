@@ -1,3 +1,13 @@
+waydroid (1.5.1-0ubports2) noble; urgency=medium
+
+  * Don't automatically start waydroid-container.service anymore to avoid
+    issues with ExecStartPre=-/usr/bin/waydroid upgrade --offline running too
+    early
+  * Add preliminary support for arm64_only SoCs without native AArch32
+    execution capability
+
+ -- Jami Kettunen <jami.kettunen@protonmail.com>  Mon, 26 May 2025 18:50:46 +0300
+
 waydroid (1.5.1-0ubports1) noble; urgency=medium
 
   * New upstream release v1.5.1
