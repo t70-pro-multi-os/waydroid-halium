@@ -1,7 +1,7 @@
-From fe4e674aea56b9f4eb9ca292517b36046ba468df Mon Sep 17 00:00:00 2001
+From c946930389333d405b637480c760a362fb659304 Mon Sep 17 00:00:00 2001
 From: Jami Kettunen <jami.kettunen@protonmail.com>
 Date: Tue, 7 Feb 2023 04:25:37 +0200
-Subject: [PATCH 3/4] *.desktop: Various tweaks/fixes for Ubuntu Touch
+Subject: [PATCH 3/5] *.desktop: Various tweaks/fixes for Ubuntu Touch
 
 - Waydroid.desktop: Hide by default until initialized
   Later we want to patch the first-launch to bring the user to System

@@ -2,3 +2,4 @@
 0002-user_manager-Add-makeWaydroidDesktopFile-as-part-of-.patch
 0003-.desktop-Various-tweaks-fixes-for-Ubuntu-Touch.patch
 0004-tools-immediately-trigger-a-camera-HAL-crash-on-cont.patch
+0005-arch-Separately-identify-arm64_only-CPUs-without-AAr.patch

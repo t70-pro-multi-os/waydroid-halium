@@ -1,7 +1,7 @@
-From 696fb6fe9a657d73d2f61b693885ed1a46e20369 Mon Sep 17 00:00:00 2001
+From e5244578b0ba2030588c8f3424a793fbcdf01e4f Mon Sep 17 00:00:00 2001
 From: Ratchanan Srirattanamet <ratchanan@ubports.com>
 Date: Thu, 18 May 2023 02:51:40 +0700
-Subject: [PATCH 4/4] tools: immediately trigger a camera HAL crash on
+Subject: [PATCH 4/5] tools: immediately trigger a camera HAL crash on
  container stop
 
 On some devices with certain chipset (in particular QCOM), the camera
