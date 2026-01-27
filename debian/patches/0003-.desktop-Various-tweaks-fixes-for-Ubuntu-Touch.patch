@@ -22,17 +22,16 @@ Subject: [PATCH 3/5] *.desktop: Various tweaks/fixes for Ubuntu Touch
  tools/services/user_manager.py | 8 +++++++-
  3 files changed, 15 insertions(+), 1 deletion(-)
 
-diff --git a/data/Waydroid.desktop b/data/Waydroid.desktop
-index 6d7dd98..191ceff 100644
 --- a/data/Waydroid.desktop
 +++ b/data/Waydroid.desktop
-@@ -5,3 +5,4 @@ Exec=waydroid first-launch
- Icon=waydroid
- Categories=X-WayDroid-App;
+@@ -6,6 +6,7 @@
+ Categories=X-WayDroid-App;Utility;
+ Actions=stop;initialize;
  X-Purism-FormFactor=Workstation;Mobile;
 +NoDisplay=true
-diff --git a/tools/actions/initializer.py b/tools/actions/initializer.py
-index fdf67a3..d16a6d7 100644
+ 
+ [Desktop Action stop]
+ Name=Stop Waydroid
 --- a/tools/actions/initializer.py
 +++ b/tools/actions/initializer.py
 @@ -3,6 +3,7 @@
@@ -41,26 +40,24 @@ index fdf67a3..d16a6d7 100644
  from tools import helpers
 +from tools.services.user_manager import makeWaydroidDesktopFile
  import tools.config
- 
+ import stat
  import sys
-@@ -168,6 +169,12 @@ def init(args):
-                     initializer_service.Done()
-             except dbus.DBusException:
-                 pass
-+
-+        # Ubuntu Touch: we want to create Waydroid desktop icon at the time of
-+        # initialization. But since 'waydroid init' runs as root, we need to
-+        # hardcode 'apps_dir' path.
-+        apps_dir = "/home/phablet/.local/share/applications"
-+        makeWaydroidDesktopFile(apps_dir, False)
-     else:
-         logging.info("Already initialized")
+@@ -172,6 +173,12 @@
+             logging.debug(e)
+             logging.error("Failed to restart container. Please do so manually.")
  
-diff --git a/tools/services/user_manager.py b/tools/services/user_manager.py
-index 69d3e5c..8e23809 100644
++    # Ubuntu Touch: we want to create Waydroid desktop icon at the time of
++    # initialization. But since 'waydroid init' runs as root, we need to
++    # hardcode 'apps_dir' path.
++    apps_dir = "/home/phablet/.local/share/applications"
++    makeWaydroidDesktopFile(apps_dir, False)
++
+ class DbusInitializer(dbus.service.Object):
+     def __init__(self, looper, bus, object_path, args):
+         self.args = args
 --- a/tools/services/user_manager.py
 +++ b/tools/services/user_manager.py
-@@ -26,10 +26,14 @@ Name=Waydroid
+@@ -29,10 +29,14 @@
  Exec=waydroid show-full-ui
  Categories=X-WayDroid-App;
  X-Purism-FormFactor=Workstation;Mobile;
@@ -76,16 +73,13 @@ index 69d3e5c..8e23809 100644
  def start(args, session, unlocked_cb=None):
      waydroid_data = session["waydroid_data"]
      apps_dir = session["xdg_data_home"] + "/applications/"
-@@ -58,7 +62,9 @@ Exec=waydroid app launch {packageName}
- Icon={waydroid_data}/icons/{packageName}.png
- Categories=X-WayDroid-App;
- X-Purism-FormFactor=Workstation;Mobile;
-+X-Lomiri-Supported-Orientations=portrait;
- Actions=app_settings;
-+NoDisplay=true
- 
- [Desktop Action app_settings]
- Name=App Settings
--- 
-2.49.0
-
+@@ -143,6 +147,9 @@
+         desktop_file.set_string("Desktop Entry", "Icon", f"{waydroid_data}/icons/{packageName}.png")
+         glib_key_file_prepend_string_list(desktop_file, "Desktop Entry", "Categories", ["X-WayDroid-App"])
+         desktop_file.set_string_list("Desktop Entry", "X-Purism-FormFactor", ["Workstation", "Mobile"])
++        desktop_file.set_string("Desktop Entry", "X-Lomiri-Supported-Orientations", "portrait")
++        # Hide semi-broken per-app launchers by default for now
++        desktop_file.set_boolean("Desktop Entry", "NoDisplay", True)
+         glib_key_file_prepend_string_list(desktop_file, "Desktop Entry", "Actions", ["app-settings"])
+         if packageName in system_apps and not glib_key_file_has_value(desktop_file, "Desktop Entry", "NoDisplay"):
+             desktop_file.set_boolean("Desktop Entry", "NoDisplay", True)

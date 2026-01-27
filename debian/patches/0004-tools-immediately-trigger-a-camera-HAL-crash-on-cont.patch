@@ -22,19 +22,17 @@ use Python's built-in ctypes module to call the functions.
  tools/actions/container_manager.py | 38 ++++++++++++++++++++++++++++++
  1 file changed, 38 insertions(+)
 
-diff --git a/tools/actions/container_manager.py b/tools/actions/container_manager.py
-index 1c67eb5..35d15b9 100644
 --- a/tools/actions/container_manager.py
 +++ b/tools/actions/container_manager.py
-@@ -8,6 +8,7 @@ import glob
+@@ -5,6 +5,7 @@
+ import os
+ import glob
  import signal
- import sys
- import uuid
 +import ctypes
  import tools.config
  from tools import helpers
  from tools import services
-@@ -240,6 +241,43 @@ def stop(args, quit_session=True):
+@@ -272,6 +273,43 @@
                  except:
                      pass
              del args.session
@@ -78,6 +76,3 @@ index 1c67eb5..35d15b9 100644
      except:
          pass
  
--- 
-2.49.0
-

@@ -1,3 +1,11 @@
+waydroid (1.6.1-0ubports1) noble; urgency=medium
+
+  * New upstream release v1.6.1
+  * d/patches: remove the patch applied upstream
+    - 0005-arch-Separately-identify-arm64_only-CPUs-without-AAr.patch
+
+ -- TheKit <thekit@disroot.org>  Wed, 28 Jan 2026 01:10:07 +0200
+
 waydroid (1.5.1-0ubports2) noble; urgency=medium
 
   * Don't automatically start waydroid-container.service anymore to avoid
@@ -18,7 +26,7 @@ waydroid (1.5.1-0ubports1) noble; urgency=medium
 
 waydroid (1.4.2-0ubports1) UNRELEASED; urgency=unknown
 
-  * New upstream release v1.4.2 
+  * New upstream release v1.4.2
 
  -- UBports package upgrader bot <dev@ubports.com>  Thu, 09 Nov 2023 00:27:07 +0000
 
