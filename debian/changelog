@@ -1,8 +1,11 @@
 waydroid (1.6.3-0ubports1) UNRELEASED; urgency=unknown
 
   * New upstream release v1.6.3
+  * d/patches: add patches backported from upstream/downstream
+    - 0005-Detect-AIDL-gralloc5.patch
+    - 0006-lxc-forward-ro.vendor.arm.egl.-props-for-newer-Mali-.patch
 
- -- UBports package upgrader bot <dev@ubports.com>  Thu, 28 May 2026 22:05:39 +0000
+ -- TheKit <thekit@disroot.org>  Thu, 09 Jul 2026 00:28:39 +0300
 
 waydroid (1.6.1-0ubports1) noble; urgency=medium
 

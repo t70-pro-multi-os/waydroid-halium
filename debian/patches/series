@@ -2,3 +2,5 @@
 0002-user_manager-Add-makeWaydroidDesktopFile-as-part-of-.patch
 0003-.desktop-Various-tweaks-fixes-for-Ubuntu-Touch.patch
 0004-tools-immediately-trigger-a-camera-HAL-crash-on-cont.patch
+0005-Detect-AIDL-gralloc5.patch
+0006-lxc-forward-ro.vendor.arm.egl.-props-for-newer-Mali-.patch
