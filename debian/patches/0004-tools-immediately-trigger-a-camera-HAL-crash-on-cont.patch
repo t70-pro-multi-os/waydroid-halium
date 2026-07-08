@@ -30,11 +30,11 @@ use Python's built-in ctypes module to call the functions.
  import signal
 +import ctypes
  import tools.config
- from tools import helpers
- from tools import services
-@@ -272,6 +273,43 @@
-                 except:
-                     pass
+ from contextlib import suppress
+ from shutil import which
+@@ -268,6 +269,43 @@
+                 with suppress(OSError):
+                     os.kill(int(args.session["pid"]), signal.SIGUSR1)
              del args.session
 +
 +        # UT: connect to camera using libhybris' libcamera to trigger camera HAL
@@ -73,6 +73,6 @@ use Python's built-in ctypes module to call the functions.
 +        else:
 +            # waitpid() so that we don't leave zombies around.
 +            os.waitpid(child_pid, 0)
-     except:
-         pass
+     except Exception as e:
+         logging.debug("Error while stopping container: %s", e)
  
