@@ -12,21 +12,16 @@ a reboot.
  systemd/waydroid-container.service | 5 +++--
  1 file changed, 3 insertions(+), 2 deletions(-)
 
-diff --git a/systemd/waydroid-container.service b/systemd/waydroid-container.service
-index 4a86383..6ec890d 100644
 --- a/systemd/waydroid-container.service
 +++ b/systemd/waydroid-container.service
-@@ -4,7 +4,8 @@ Description=Waydroid Container
+@@ -4,7 +4,8 @@
  [Service]
  UMask=0022
  BusName=id.waydro.Container
--ExecStart=/usr/bin/waydroid -w container start
+-ExecStart=/usr/bin/waydroid container start
 +RestartPreventExitStatus=CONFIG
 +ExecStartPre=-/usr/bin/waydroid upgrade -o
 +ExecStart=/usr/libexec/waydroid-container-wrapper
  
  [Install]
 -WantedBy=multi-user.target
--- 
-2.49.0
-

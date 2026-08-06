@@ -22,21 +22,19 @@ use Python's built-in ctypes module to call the functions.
  tools/actions/container_manager.py | 38 ++++++++++++++++++++++++++++++
  1 file changed, 38 insertions(+)
 
-diff --git a/tools/actions/container_manager.py b/tools/actions/container_manager.py
-index 1c67eb5..35d15b9 100644
 --- a/tools/actions/container_manager.py
 +++ b/tools/actions/container_manager.py
-@@ -8,6 +8,7 @@ import glob
+@@ -5,6 +5,7 @@
+ import os
+ import glob
  import signal
- import sys
- import uuid
 +import ctypes
  import tools.config
- from tools import helpers
- from tools import services
-@@ -240,6 +241,43 @@ def stop(args, quit_session=True):
-                 except:
-                     pass
+ from contextlib import suppress
+ from shutil import which
+@@ -268,6 +269,43 @@
+                 with suppress(OSError):
+                     os.kill(int(args.session["pid"]), signal.SIGUSR1)
              del args.session
 +
 +        # UT: connect to camera using libhybris' libcamera to trigger camera HAL
@@ -75,9 +73,6 @@ index 1c67eb5..35d15b9 100644
 +        else:
 +            # waitpid() so that we don't leave zombies around.
 +            os.waitpid(child_pid, 0)
-     except:
-         pass
+     except Exception as e:
+         logging.debug("Error while stopping container: %s", e)
  
--- 
-2.49.0
-
