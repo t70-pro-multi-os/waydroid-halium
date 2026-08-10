@@ -14,4 +14,4 @@ if [ -f "$enabled_service" ]; then
 fi
 
 # Perform the usual expected ExecStart task of waydroid-container.service
-exec /usr/bin/waydroid -w container start
+exec /usr/bin/waydroid container start
