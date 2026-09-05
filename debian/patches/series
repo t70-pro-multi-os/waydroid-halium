@@ -5,3 +5,4 @@
 0005-Detect-AIDL-gralloc5.patch
 0006-lxc-forward-ro.vendor.arm.egl.-props-for-newer-Mali-.patch
 0007-lxc-Mount-writable-tmpfs-at-metadata-for-aconfig-sto.patch
+0008-initializer-Add-alternate-version-detection-logic-fo.patch
