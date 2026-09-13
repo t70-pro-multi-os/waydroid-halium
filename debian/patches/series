@@ -8,3 +8,5 @@
 0008-initializer-Add-alternate-version-detection-logic-fo.patch
 0009-lxc-Declare-host-HALs-via-a-generated-VINTF-fragment.patch
 0010-lxc-Mount-the-host-binder-node-for-AIDL-passthrough.patch
+0011-lxc-Factor-out-the-host-VINTF-scan.patch
+0012-lxc-Declare-the-host-AIDL-camera-provider.patch
