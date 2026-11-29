@@ -1,3 +1,11 @@
+waydroid (1.6.3-0ubports1+t70pro3) unstable; urgency=medium
+
+  * d/patches/0014: drop the old orientation key with remove_key and ignore
+    "not found"; GLib.KeyFile.has_key is not in PyGObject, so every launcher
+    update raised AttributeError and new Android apps got no launcher.
+
+ -- lexia lim <limlexia@gmail.com>  Sun, 29 Nov 2026 23:39:29 +0900
+
 waydroid (1.6.3-0ubports1+t70pro2) unstable; urgency=medium
 
   * d/patches/0014: Waydroid launchers support every orientation, not

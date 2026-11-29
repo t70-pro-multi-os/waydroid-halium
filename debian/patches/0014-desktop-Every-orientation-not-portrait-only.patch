@@ -31,7 +31,7 @@ Index: up/tools/services/user_manager.py
 +        # only sent Waydroid to Lomiri's phone-sized side stage on tablets in
 +        # landscape. The session turns Android's camera and sensors with the
 +        # shell (0013). Drop the key that older versions wrote.
-+        if desktop_file.has_key("Desktop Entry", "X-Lomiri-Supported-Orientations"):
++        with suppress(GLib.GError):
 +            desktop_file.remove_key("Desktop Entry", "X-Lomiri-Supported-Orientations")
          # Hide semi-broken per-app launchers by default for now
          desktop_file.set_boolean("Desktop Entry", "NoDisplay", True)
