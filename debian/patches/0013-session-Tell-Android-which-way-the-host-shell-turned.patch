@@ -1,0 +1,206 @@
+From: lexia lim <limlexia@gmail.com>
+Date: Sun, 29 Nov 2026 21:40:00 +0900
+Subject: session: tell Android which way the host shell turned the window
+
+Waydroid resizes the Android display with its window, so Android takes the
+window as it stands for the device's natural orientation, while a host
+camera HAL and the host sensors report against the device's real one (on the
+Teclast T70 Pro the camera preview came out turned by 90 degrees in a
+landscape window). Lomiri publishes the shell angle on the session bus
+(com.lomiri.Shell.Orientation at /com/lomiri/Shell/Orientation). A session
+service sets persist.waydroid.display_rotation (the display rotation the
+device's stock Android would be at) and persist.waydroid.sensor_rotation
+(the turn of the window against the host sensor frame) from it; the Waydroid
+image's cameraserver and SensorService apply them. The stock rotation at the
+screen's native orientation comes from waydroid.cfg native_rotation or the
+deviceinfo key WaydroidNativeRotation (default 0); rotation_sign flips the
+direction. Without the Lomiri property nothing is set.
+
+Forwarded: no
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tools/actions/session_manager.py      |   2 +
+ tools/services/__init__.py            |   1 +
+ tools/services/orientation_manager.py | 146 ++++++++++++++++++++++++++++++++++
+ 3 files changed, 149 insertions(+)
+
+diff --git a/tools/actions/session_manager.py b/tools/actions/session_manager.py
+index 4e8426c..a895277 100644
+--- a/tools/actions/session_manager.py
++++ b/tools/actions/session_manager.py
+@@ -107,12 +107,14 @@ def start(args, unlocked_cb=None, background=True):
+     services.user_manager.start(args, session, unlocked_cb)
+     services.clipboard_manager.start(args)
+     services.notification_manager.start(args, session)
++    services.orientation_manager.start(args)
+     service(args, mainloop)
+ 
+ def do_stop(args, looper):
+     services.user_manager.stop(args)
+     services.clipboard_manager.stop(args)
+     services.notification_manager.stop(args)
++    services.orientation_manager.stop(args)
+     looper.quit()
+ 
+ def stop(args):
+diff --git a/tools/services/__init__.py b/tools/services/__init__.py
+index 57d1032..6ce3353 100644
+--- a/tools/services/__init__.py
++++ b/tools/services/__init__.py
+@@ -4,3 +4,4 @@ from tools.services.user_manager import start, stop
+ from tools.services.clipboard_manager import start, stop
+ from tools.services.hardware_manager import start, stop
+ from tools.services.notification_manager import start, stop
++from tools.services.orientation_manager import start, stop
+diff --git a/tools/services/orientation_manager.py b/tools/services/orientation_manager.py
+new file mode 100644
+index 0000000..045d697
+--- /dev/null
++++ b/tools/services/orientation_manager.py
+@@ -0,0 +1,146 @@
++# Copyright 2026 lexia lim
++# SPDX-License-Identifier: GPL-3.0-or-later
++"""Tells Android which way the host shell has turned the Waydroid window.
++
++Waydroid resizes the Android display with its window, so Android takes the
++window as it stands for the device's natural orientation, while a host camera
++HAL and the host sensors report against the device's real one. Lomiri
++publishes the shell's angle on the session bus (com.lomiri.Shell.Orientation
++at /com/lomiri/Shell/Orientation: Angle, against the screen's native
++orientation). From it this sets, through the platform service:
++
++  persist.waydroid.display_rotation  the display rotation the device's stock
++      Android would be at for the window as it stands (Surface.ROTATION_* in
++      degrees); cameraserver reports the sensor orientation against the window
++  persist.waydroid.sensor_rotation   the turn of the window against the host
++      sensor frame, which is the screen's native one (as Lomiri needs it);
++      SensorService turns the motion sensor axes with it
++
++With A the shell angle and B the stock display rotation when the screen
++stands in its native orientation:
++  display_rotation = (B + s*A) mod 360,  sensor_rotation = (s*A) mod 360
++B is [waydroid] native_rotation in waydroid.cfg, else the device's deviceinfo
++WaydroidNativeRotation, else 0 (stock natural orientation = the screen's). s
++is [waydroid] rotation_sign (1 or -1, default 1): QScreen angles turn the
++content the opposite way to the device. Without Lomiri's orientation nothing
++is set, and Android stays as before.
++"""
++import logging
++import shutil
++import subprocess
++import threading
++
++import dbus
++
++import tools.config
++from tools.interfaces import IPlatform
++
++BUS_NAME = "com.lomiri.Shell"
++OBJECT_PATH = "/com/lomiri/Shell/Orientation"
++INTERFACE = "com.lomiri.Shell.Orientation"
++PROPERTIES = "org.freedesktop.DBus.Properties"
++
++state = {"stopping": False, "angle": None, "applied": None}
++cond = threading.Condition()
++
++
++def _int_setting(cfg, key, deviceinfo_key, default):
++    value = cfg["waydroid"].get(key, "")
++    if value == "" and deviceinfo_key and shutil.which("device-info"):
++        try:
++            value = subprocess.run(["device-info", "get", deviceinfo_key], capture_output=True,
++                                   text=True, timeout=10).stdout.strip()
++        except (OSError, subprocess.SubprocessError):
++            value = ""
++    try:
++        return int(value)
++    except ValueError:
++        return default
++
++
++def _rotations(args, angle):
++    cfg = tools.config.load(args)
++    base = _int_setting(cfg, "native_rotation", "WaydroidNativeRotation", 0)
++    sign = -1 if _int_setting(cfg, "rotation_sign", None, 1) < 0 else 1
++    display = (base + sign * angle) % 360
++    sensor = (sign * angle) % 360
++    return display, sensor
++
++
++def _worker(args):
++    while True:
++        with cond:
++            while not state["stopping"] and state["angle"] == state["applied"]:
++                cond.wait()
++            if state["stopping"]:
++                return
++            angle = state["angle"]
++        display, sensor = _rotations(args, angle)
++        # Blocks until Android's platform service is up (Android booting).
++        platform = IPlatform.get_service(args)
++        if platform is None:
++            logging.error("Orientation: no platform service; rotation not set")
++            with cond:
++                state["applied"] = angle
++            continue
++        try:
++            platform.setprop("persist.waydroid.display_rotation", str(display))
++            platform.setprop("persist.waydroid.sensor_rotation", str(sensor))
++            logging.info("Orientation: shell angle {} -> display_rotation {}, sensor_rotation {}"
++                         .format(angle, display, sensor))
++        except Exception as e:
++            logging.error("Orientation: setprop failed: {}".format(e))
++        with cond:
++            state["applied"] = angle
++
++
++def _set_angle(angle):
++    try:
++        angle = int(angle) % 360
++    except (TypeError, ValueError):
++        return
++    if angle not in (0, 90, 180, 270):
++        return
++    with cond:
++        state["angle"] = angle
++        cond.notify()
++
++
++def start(args):
++    with cond:
++        state.update(stopping=False, angle=None, applied=None)
++    try:
++        bus = dbus.SessionBus()
++    except dbus.DBusException as e:
++        logging.debug("Orientation: no session bus: {}".format(e))
++        return
++
++    def properties_changed(interface, changed, invalidated):
++        if interface == INTERFACE and "Angle" in changed:
++            _set_angle(changed["Angle"])
++
++    bus.add_signal_receiver(properties_changed, signal_name="PropertiesChanged",
++                            dbus_interface=PROPERTIES, bus_name=BUS_NAME, path=OBJECT_PATH)
++
++    def initial_angle(angle):
++        _set_angle(angle)
++
++    def no_orientation(error):
++        logging.debug("Orientation: the shell publishes none ({}); rotation not set"
++                      .format(error.get_dbus_name()))
++
++    try:
++        shell = bus.get_object(BUS_NAME, OBJECT_PATH, introspect=False)
++        shell.Get(INTERFACE, "Angle", dbus_interface=PROPERTIES,
++                  reply_handler=initial_angle, error_handler=no_orientation)
++    except dbus.DBusException as e:
++        logging.debug("Orientation: {}".format(e))
++
++    args.orientation_manager = threading.Thread(target=_worker, args=(args,), daemon=True)
++    args.orientation_manager.start()
++
++
++def stop(args):
++    with cond:
++        state["stopping"] = True
++        cond.notify()

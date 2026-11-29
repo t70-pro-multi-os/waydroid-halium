@@ -1,3 +1,12 @@
+waydroid (1.6.3-0ubports1+t70pro1) unstable; urgency=medium
+
+  * d/patches/0013: a session service tells Android which way the host shell
+    turned the Waydroid window (Lomiri com.lomiri.Shell.Orientation), as
+    persist.waydroid.display_rotation and persist.waydroid.sensor_rotation,
+    for the image camera service and SensorService (Teclast T70 Pro).
+
+ -- lexia lim <limlexia@gmail.com>  Sun, 29 Nov 2026 21:45:00 +0900
+
 waydroid (1.6.3-0ubports1) UNRELEASED; urgency=unknown
 
   * New upstream release v1.6.3

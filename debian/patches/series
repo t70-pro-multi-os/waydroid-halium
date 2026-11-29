@@ -10,3 +10,4 @@
 0010-lxc-Mount-the-host-binder-node-for-AIDL-passthrough.patch
 0011-lxc-Factor-out-the-host-VINTF-scan.patch
 0012-lxc-Declare-the-host-AIDL-camera-provider.patch
+0013-session-Tell-Android-which-way-the-host-shell-turned.patch
