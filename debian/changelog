@@ -1,3 +1,11 @@
+waydroid (1.6.3-0ubports1+t70pro2) unstable; urgency=medium
+
+  * d/patches/0014: Waydroid launchers support every orientation, not
+    portrait only. Portrait-only sent Waydroid to Lomiri's phone-sized side
+    stage on tablets in landscape outside desktop mode.
+
+ -- lexia lim <limlexia@gmail.com>  Sun, 29 Nov 2026 21:15:00 +0900
+
 waydroid (1.6.3-0ubports1+t70pro1) unstable; urgency=medium
 
   * d/patches/0013: a session service tells Android which way the host shell

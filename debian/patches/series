@@ -11,3 +11,4 @@
 0011-lxc-Factor-out-the-host-VINTF-scan.patch
 0012-lxc-Declare-the-host-AIDL-camera-provider.patch
 0013-session-Tell-Android-which-way-the-host-shell-turned.patch
+0014-desktop-Every-orientation-not-portrait-only.patch
