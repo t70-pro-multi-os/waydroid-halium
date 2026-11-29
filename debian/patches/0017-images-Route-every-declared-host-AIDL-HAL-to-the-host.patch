@@ -34,7 +34,7 @@ Last-Update: 2026-11-30
 +        return name.startswith(entry[:-1])
 +    return name == entry or (name.startswith(entry + "/"))
 +
-+def route_declared_host_aidls(args):
++def route_declared_host_aidls(args, cfg):
 +    """Make the image route to the host every AIDL HAL the fragment declares.
 +
 +    The fragment (lxc.generate_host_manifest) comes from the host, the
@@ -45,7 +45,7 @@ Last-Update: 2026-11-30
 +    """
 +    fragment = tools.config.defaults["lxc"] + "/waydroid/manifest_host.xml"
 +    conf = tools.config.defaults["rootfs"] + "/system/etc/hostaidls.conf"
-+    if args.vendor_type == "MAINLINE" or not os.path.isfile(fragment) or not os.path.isfile(conf):
++    if cfg["waydroid"]["vendor_type"] == "MAINLINE" or not os.path.isfile(fragment) or not os.path.isfile(conf):
 +        return
 +    try:
 +        root = ElementTree.parse(fragment).getroot()
@@ -86,7 +86,7 @@ Last-Update: 2026-11-30
              logging.warning("Mounting overlays failed. The feature has been disabled.")
  
 +    # Before the container starts: its libbinder reads the allowlist once
-+    route_declared_host_aidls(args)
++    route_declared_host_aidls(args, cfg)
 +
      helpers.mount.mount(args, images_dir + "/vendor.img",
                             tools.config.defaults["rootfs"] + "/vendor")

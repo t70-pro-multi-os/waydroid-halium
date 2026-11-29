@@ -1,3 +1,11 @@
+waydroid (1.6.3-0ubports1+t70pro6) unstable; urgency=medium
+
+  * d/patches/0017: take the vendor type from the configuration. Only init
+    and upgrade set args.vendor_type, so at container start the routing
+    step raised AttributeError and the container never started.
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 07:26:41 +0900
+
 waydroid (1.6.3-0ubports1+t70pro5) unstable; urgency=medium
 
   * d/patches/0017: route every host AIDL HAL the generated fragment declares
