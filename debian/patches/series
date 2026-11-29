@@ -14,3 +14,4 @@
 0014-desktop-Every-orientation-not-portrait-only.patch
 0015-lxc-Declare-the-host-AIDL-Codec2-stores.patch
 0016-lxc-Declare-the-host-AIDL-DRM-factories.patch
+0017-images-Route-every-declared-host-AIDL-HAL-to-the-host.patch

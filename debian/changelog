@@ -1,3 +1,13 @@
+waydroid (1.6.3-0ubports1+t70pro5) unstable; urgency=medium
+
+  * d/patches/0017: route every host AIDL HAL the generated fragment declares
+    to the host, binding a copy of the image's hostaidls.conf with the
+    missing names over it. A declared HAL the image did not allowlist left
+    its clients waiting forever (Widevine on images without its entry, a
+    host Codec2 store not named "default...").
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 00:17:07 +0900
+
 waydroid (1.6.3-0ubports1+t70pro4) unstable; urgency=medium
 
   * d/patches/0015 (TheKit, UBports personal/notkit/host-codec2): declare the
