@@ -1,3 +1,16 @@
+waydroid (1.6.3-0ubports1+t70pro4) unstable; urgency=medium
+
+  * d/patches/0015 (TheKit, UBports personal/notkit/host-codec2): declare the
+    host AIDL Codec2 stores and select the AIDL Codec2 HAL. The container
+    reads the host media_codecs.xml first, which lists only the codecs of the
+    host stores, and c2.android video decoders are off unless gralloc is
+    minigbm, so without them it had no video decoder at all (YouTube and
+    every other video app failed).
+  * d/patches/0016: declare the host AIDL DRM factories (Widevine) next to
+    the container's own ClearKey, so MediaDrm finds the host Widevine HAL.
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 00:11:31 +0900
+
 waydroid (1.6.3-0ubports1+t70pro3) unstable; urgency=medium
 
   * d/patches/0014: drop the old orientation key with remove_key and ignore
