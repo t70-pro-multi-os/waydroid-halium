@@ -1,3 +1,14 @@
+waydroid (1.6.3-0ubports1+t70pro8) unstable; urgency=medium
+
+  * d/patches/0019: Android apps in the app drawer, each in its own window.
+    Per-app launchers are shown (Android system apps stay hidden), launch
+    with "waydroid app launch --wait" so the launching process lives as
+    long as the app's window, multi-window mode is the default, a session a
+    launch has to start runs in a user unit of its own, and Android's
+    locale follows the session's language until the user picks one.
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 18:52:16 +0900
+
 waydroid (1.6.3-0ubports1+t70pro7) unstable; urgency=medium
 
   * d/patches/0018: USB devices for Android. The host's /dev/bus/usb is a
