@@ -1,3 +1,17 @@
+waydroid (1.6.3-0ubports1+t70pro13) unstable; urgency=medium
+
+  * d/bt: Android's Bluetooth switch is the opt-in. waydroid-bt-broker hands
+    the controller over when Android's HAL asks (it asks only while
+    Bluetooth is being turned on in Android), no separate step; refused
+    while Android is starting or until the image has turned Bluetooth off
+    for this boot (waydroid.bluetooth.ready), so starting Waydroid never
+    takes it. "waydroid-bluetooth off" refuses it altogether. When Android
+    gives the controller back, the host adapter is powered on again if it
+    was on, so BlueZ reconnects the trusted devices. The notification says
+    that Ubuntu's Bluetooth pauses while Android uses it.
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 20:30:25 +0900
+
 waydroid (1.6.3-0ubports1+t70pro12) unstable; urgency=medium
 
   * d/patches/0023: bind the host vendor and odm by their real paths.

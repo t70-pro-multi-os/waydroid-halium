@@ -2,28 +2,38 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # waydroid-bt-broker: hands the host's Bluetooth controller to Android in
-# Waydroid, only when the user has allowed it (`waydroid-bluetooth on`).
+# Waydroid when the user turns Bluetooth on in Android, and gives it back to
+# the host when Android turns it off or Waydroid stops.
 #
 # Android in Waydroid runs in its own network namespace, and the kernel has
 # no Bluetooth sockets there (net/bluetooth/af_bluetooth.c: EAFNOSUPPORT
 # outside the initial namespace). Android's Bluetooth HAL (the AOSP default
 # HAL, patched to ask here) therefore cannot open the controller itself.
-# When Android turns Bluetooth on, its HAL connects to this broker's socket,
-# bound into the container at /dev/socket/waydroid-bt/broker.sock, and sends
-# "open <index>". If the user has allowed it, the broker powers the
-# controller off for the host's BlueZ (the kernel refuses the user channel
-# of a powered controller), opens the HCI user channel here, passes that
-# socket with SCM_RIGHTS and answers "ok"; otherwise "error <reason>".
+# Android's HAL starts only when Bluetooth is being turned on in Android; it
+# connects to this broker's socket, bound into the container at
+# /dev/socket/waydroid-bt/broker.sock, and sends "open <index>". The broker
+# powers the controller off for the host's BlueZ (the kernel refuses the user
+# channel of a powered controller), opens the HCI user channel here, passes
+# that socket with SCM_RIGHTS and answers "ok"; otherwise "error <reason>".
 #
-# The controller has one owner at a time. While Android has it, BlueZ loses
-# the adapter: the host's Bluetooth headphones, keyboards and mice
-# disconnect. When Android turns Bluetooth off or Waydroid stops, the HAL's
-# sockets close, the kernel gives the controller back and BlueZ powers it on
-# again. The user is told both times with a notification.
+# Android's Bluetooth switch is the opt-in. Waydroid starting never takes the
+# controller: requests are refused until Android has booted and the image
+# has turned Bluetooth off for this boot (waydroid.bluetooth.ready, set by
+# the image's init.waydroid.bluetooth.rc after "cmd bluetooth_manager
+# disable"), so Android restoring Bluetooth from its last session cannot cut
+# the host's Bluetooth. `waydroid-bluetooth off` refuses all requests.
+#
+# One owner at a time. While Android has the controller, BlueZ loses the
+# adapter: the host's Bluetooth headphones, keyboards and mice disconnect, and
+# the user is told with a notification. When Android turns Bluetooth off, or
+# Waydroid stops or crashes, the HAL's sockets close, the kernel gives the
+# controller back, the broker powers the adapter on again if it was on, and
+# BlueZ reconnects the trusted devices.
 #
 # Run by waydroid-bt-broker.service from waydroid-bt-broker.socket (systemd
 # socket activation), or with a socket path for testing.
 
+import contextlib
 import ctypes
 import errno
 import logging
@@ -36,7 +46,8 @@ import sys
 import threading
 import time
 
-ALLOW_FILE = "/var/lib/waydroid/bluetooth-handover"
+DENY_FILE = "/var/lib/waydroid/bluetooth-handover.disabled"
+LXC_PATH = "/var/lib/waydroid/lxc"
 
 AF_BLUETOOTH = 31
 BTPROTO_HCI = 1
@@ -49,17 +60,18 @@ MGMT_EV_CMD_STATUS = 0x0002
 
 MESSAGES = {
     "taken": ("Android is using Bluetooth",
-              "Ubuntu's Bluetooth devices are disconnected until Bluetooth is "
-              "turned off in Android or Waydroid stops."),
+              "Ubuntu's Bluetooth pauses while Bluetooth is on in Android: its "
+              "Bluetooth devices disconnect until Bluetooth is turned off in "
+              "Android or Waydroid stops."),
     "returned": ("Bluetooth is back on Ubuntu",
-                 "Android stopped using the Bluetooth controller."),
+                 "Android turned Bluetooth off; Ubuntu's devices reconnect."),
 }
 MESSAGES_KO = {
-    "taken": ("Android 가 블루투스를 쓰는 중",
-              "Android 에서 블루투스를 끄거나 Waydroid 를 닫을 때까지 우분투의 "
-              "블루투스 기기는 연결이 끊겨요."),
+    "taken": ("Android 에서 블루투스를 쓰는 중",
+              "Android에서 블루투스를 쓰는 동안 우분투 블루투스가 잠시 멈춥니다. "
+              "Android 에서 블루투스를 끄거나 Waydroid 를 닫으면 돌아와요."),
     "returned": ("블루투스가 우분투로 돌아왔어요",
-                 "Android 가 블루투스 컨트롤러를 놓았어요."),
+                 "Android 가 블루투스를 껐어요. 우분투의 기기가 다시 연결돼요."),
 }
 
 log = logging.getLogger("waydroid-bt-broker")
@@ -77,8 +89,29 @@ class Host:
     def __init__(self):
         self._libc = ctypes.CDLL(None, use_errno=True)
 
-    def allowed(self):
-        return os.path.exists(ALLOW_FILE)
+    def denied(self):
+        return os.path.exists(DENY_FILE)
+
+    def android_prop(self, name):
+        """A property of Android in the running container ("" if unknown)."""
+        try:
+            r = subprocess.run(["lxc-attach", "-P", LXC_PATH, "-n", "waydroid", "--clear-env",
+                                "--", "/system/bin/getprop", name],
+                               capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return r.stdout.strip() if r.returncode == 0 else ""
+
+    def android_ready(self):
+        """Android has booted, and if the image says it gates Bluetooth
+        (ro.waydroid.bluetooth.gate), it has turned Bluetooth off for this
+        boot. Requests before that come from Android restoring its last
+        session, not from the user."""
+        if self.android_prop("sys.boot_completed") != "1":
+            return False
+        if self.android_prop("ro.waydroid.bluetooth.gate") == "1":
+            return self.android_prop("waydroid.bluetooth.ready") == "1"
+        return True
 
     def hci_socket(self, dev, channel):
         sock = socket.socket(AF_BLUETOOTH, socket.SOCK_RAW | socket.SOCK_CLOEXEC, BTPROTO_HCI)
@@ -88,6 +121,33 @@ class Host:
             sock.close()
             raise OSError(err, os.strerror(err))
         return sock
+
+    def host_powered(self, index):
+        """Whether BlueZ has the adapter powered (None if BlueZ has none)."""
+        try:
+            r = subprocess.run(["busctl", "--system", "get-property", "org.bluez",
+                                "/org/bluez/hci%d" % index, "org.bluez.Adapter1", "Powered"],
+                               capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0:
+            return None
+        return r.stdout.strip() == "b true"
+
+    def power_on_host(self, index):
+        """Power BlueZ's adapter on once it is back (up to 10 s)."""
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            powered = self.host_powered(index)
+            if powered:
+                return True
+            if powered is False:
+                with contextlib.suppress(OSError, subprocess.SubprocessError):
+                    subprocess.run(["busctl", "--system", "set-property", "org.bluez",
+                                    "/org/bluez/hci%d" % index, "org.bluez.Adapter1",
+                                    "Powered", "b", "true"], capture_output=True, timeout=5)
+            time.sleep(0.5)
+        return False
 
     def power_off(self, index):
         """Power the controller off for BlueZ (MGMT_OP_SET_POWERED 0)."""
@@ -125,8 +185,7 @@ class Host:
         """A desktop notification in each user session (best effort)."""
         ko = os.environ.get("LANG", "").startswith("ko") or _system_lang().startswith("ko")
         summary, body = (MESSAGES_KO if ko else MESSAGES)[what]
-        for entry in _user_buses():
-            uid, bus = entry
+        for uid, bus in _user_buses():
             try:
                 user = pwd.getpwuid(uid).pw_name
             except KeyError:
@@ -193,9 +252,13 @@ class Broker:
                 return
             index = int(parts[1])
 
-            if not self.host.allowed():
-                log.info("Android asked for hci%d: not allowed (waydroid-bluetooth on)", index)
-                self._answer(conn, "error not allowed: run 'waydroid-bluetooth on' on the host")
+            if self.host.denied():
+                log.info("Android asked for hci%d: refused (waydroid-bluetooth off)", index)
+                self._answer(conn, "error refused on the host: waydroid-bluetooth off")
+                return
+            if not self.host.android_ready():
+                log.info("Android asked for hci%d while starting: refused", index)
+                self._answer(conn, "error Android is starting: turn Bluetooth on again")
                 return
             with self.lock:
                 if self.owner is not None:
@@ -203,15 +266,18 @@ class Broker:
                     return
                 self.owner = conn
 
+            was_powered = self.host.host_powered(index)
             try:
                 status = self.host.power_off(index)
                 log.info("hci%d powered off for BlueZ (status %s)", index, status)
                 channel = self.host.open_user_channel(index)
             except OSError as e:
                 log.warning("hci%d: %s", index, e)
-                self._answer(conn, "error " + e.strerror if e.strerror else "error " + str(e))
+                self._answer(conn, "error " + (e.strerror or str(e)))
                 with self.lock:
                     self.owner = None
+                if was_powered:
+                    self.host.power_on_host(index)
                 return
 
             with channel:
@@ -223,12 +289,15 @@ class Broker:
                     log.warning("could not pass hci%d to Android: %s", index, e)
                     with self.lock:
                         self.owner = None
+                    if was_powered:
+                        self.host.power_on_host(index)
                     return
             # Android's HAL now holds the only reference to the user channel.
             log.info("hci%d handed to Android", index)
             self.host.notify("taken")
 
-            # The HAL keeps this connection open while it has the controller.
+            # The HAL keeps this connection open while it has the controller;
+            # it closes when Android turns Bluetooth off or the HAL dies.
             try:
                 while conn.recv(64):
                     pass
@@ -237,6 +306,8 @@ class Broker:
             with self.lock:
                 self.owner = None
             log.info("hci%d back on the host", index)
+            if was_powered:
+                self.host.power_on_host(index)
             self.host.notify("returned")
 
     @staticmethod
@@ -251,7 +322,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if len(sys.argv) > 1:
         path = sys.argv[1]
-        with __import__("contextlib").suppress(FileNotFoundError):
+        with contextlib.suppress(FileNotFoundError):
             os.unlink(path)
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         listener.bind(path)
