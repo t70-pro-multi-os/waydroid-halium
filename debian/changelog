@@ -1,3 +1,21 @@
+waydroid-sensors (0.2.0+t70pro1) xenial; urgency=medium
+
+  * Upstream master 88c3536, above the UBports 26.04 build (May 2026,
+    5c60174), which lacks:
+    - event timestamps (every event had the first one's, so Android's
+      sensor fusion gave no rotation vector, gravity or linear
+      acceleration) and units (mG, mdps and nT passed on as m/s^2, deg/s
+      and uT; accelerometer and gyroscope truncated to integers);
+    - pressure in hPa and a real uncalibrated magnetometer;
+    - batch(): the sensorfw rate follows Android's request (the gyroscope
+      stayed at 20 Hz) and every sample reaches Android.
+  * CMakeLists.txt: CMake 3.10 at least; CMake 4 (Ubuntu 26.04) refuses
+    a minimum below 3.5.
+  * debian/changelog: the 0.1.0 entry dated as Debian policy wants it
+    (debhelper refuses the old form).
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 21:02:29 +0900
+
 waydroid-sensors (0.2.0) xenial; urgency=medium
 
   * sensorfw-core: sync the latest, Qt-less code from repowerd
@@ -20,4 +38,4 @@ waydroid-sensors (0.1.0) xenial; urgency=medium
 
   * Initial release
 
- -- Erfan Abdi <erfangplus@gmail.com>  Mon May 17 16:50:12 2021 +0430
+ -- Erfan Abdi <erfangplus@gmail.com>  Mon, 17 May 2021 16:50:12 +0430
