@@ -1,0 +1,430 @@
+Description: Forward the host location to Android
+ The host keeps the only connection to the device's GNSS hardware; its
+ location service (lomiri-location-service) answers Waydroid like any other
+ app, and the fixes go to the GNSS HAL in the Waydroid image
+ (android.hardware.gnss-service.waydroid), so apps get them through the gps
+ provider and the fused one.
+ .
+ services/location_manager listens on $XDG_RUNTIME_DIR/waydroid-location/
+ gnss.sock, which the session config binds to /run/xdg/waydroid-location.
+ Only while the HAL is connected (Android wants locations) does it hold a
+ session with the host service: CreateSessionForCriteria, UpdatePosition,
+ UpdateHeading and UpdateVelocity served at the session path, the Start/Stop
+ calls on the service's object there. It writes one fix per line
+ ($WDLOC,<time ms>,<lat>,<lon>,<alt>,<h. acc>,<v. acc>,<speed>,<bearing>,
+ empty fields unknown) and repeats the last fix every second while it is
+ younger than a minute. The host's location switch and trust prompt apply.
+Author: lexia lim <limlexia@gmail.com>
+Forwarded: no
+Last-Update: 2026-11-30
+---
+--- a/tools/actions/session_manager.py
++++ b/tools/actions/session_manager.py
+@@ -81,6 +81,12 @@ def start(args, unlocked_cb=None, backgr
+ 
+     session["background_start"] = "true" if background else "false"
+ 
++    # The folder the location bridge listens in; the container binds it.
++    try:
++        services.location_manager.prepare(session["xdg_runtime_dir"])
++    except OSError as e:
++        logging.warning("Location: cannot prepare the socket folder: {}".format(e))
++
+     mainloop = GLib.MainLoop()
+ 
+     def sigint_handler(data):
+@@ -108,6 +114,7 @@ def start(args, unlocked_cb=None, backgr
+     services.clipboard_manager.start(args)
+     services.notification_manager.start(args, session)
+     services.orientation_manager.start(args)
++    services.location_manager.start(args)
+     service(args, mainloop)
+ 
+ def do_stop(args, looper):
+@@ -115,6 +122,7 @@ def do_stop(args, looper):
+     services.clipboard_manager.stop(args)
+     services.notification_manager.stop(args)
+     services.orientation_manager.stop(args)
++    services.location_manager.stop(args)
+     looper.quit()
+ 
+ def stop(args):
+--- a/tools/helpers/lxc.py
++++ b/tools/helpers/lxc.py
+@@ -458,6 +458,13 @@ def generate_session_lxc_config(args, se
+     pulse_container_socket = os.path.join(tools.config.defaults["container_pulse_runtime_path"], "native")
+     make_entry(pulse_host_socket, pulse_container_socket[1:])
+ 
++    # The host location bridge's socket folder (services/location_manager),
++    # read by the GNSS HAL android.hardware.gnss-service.waydroid.
++    location_host_dir = os.path.join(session["xdg_runtime_dir"], "waydroid-location")
++    location_container_dir = os.path.join(tools.config.defaults["container_xdg_runtime_dir"], "waydroid-location")
++    if os.path.isdir(location_host_dir):
++        make_entry(location_host_dir, location_container_dir[1:], options="rbind,create=dir,optional 0 0")
++
+     if not make_entry(session["waydroid_data"], "data", options="rbind 0 0"):
+         raise OSError("Failed to bind userdata")
+ 
+--- a/tools/services/__init__.py
++++ b/tools/services/__init__.py
+@@ -5,3 +5,4 @@ from tools.services.clipboard_manager im
+ from tools.services.hardware_manager import start, stop
+ from tools.services.notification_manager import start, stop
+ from tools.services.orientation_manager import start, stop
++from tools.services.location_manager import start, stop
+--- /dev/null
++++ b/tools/services/location_manager.py
+@@ -0,0 +1,353 @@
++# Copyright 2026 lexia lim
++# SPDX-License-Identifier: GPL-3.0-or-later
++"""Forwards the host's location to Android.
++
++The host keeps the only connection to the device's GNSS hardware: its location
++service (lomiri-location-service, GNSS and network providers) answers here
++like for any other app, and the fixes go to the GNSS HAL in the Waydroid
++image (android.hardware.gnss-service.waydroid), so Android apps get them
++through the gps provider and the fused one.
++
++This listens on a Unix socket in the session runtime directory,
++$XDG_RUNTIME_DIR/waydroid-location/gnss.sock, which the container sees at
++/run/xdg/waydroid-location/gnss.sock (tools/helpers/lxc.py binds the folder).
++The HAL connects while Android wants locations and closes the connection when
++it stops; only then does this hold a location session with the host service,
++so nothing runs while no Android app asks. It writes one fix per line,
++empty fields unknown:
++
++  $WDLOC,<fix time ms>,<lat>,<lon>,<alt m>,<h. accuracy m>,<v. accuracy m>,<speed m/s>,<bearing deg>
++
++and repeats the last fix every second while it is younger than a minute, as a
++GNSS receiver reports its position while it holds a fix; the host service
++itself only reports changes. The host's location switch and its trust prompt
++apply as for every app: with location off, Android gets no fixes.
++
++The host service's D-Bus protocol (lomiri-location-service codec.h): the
++client calls CreateSessionForCriteria on com.lomiri.location.Service, gets a
++session path, serves UpdatePosition/UpdateHeading/UpdateVelocity
++(com.lomiri.location.Service.Session) at that path on its own connection and
++calls StartPositionUpdates and the others on the service's object there.
++"""
++import logging
++import math
++import os
++import socket
++import time
++
++import dbus
++import dbus.service
++from gi.repository import GLib
++
++import tools.config
++
++LS_BUS = "com.lomiri.location.Service"
++LS_PATH = "/com/lomiri/location/Service"
++LS_IFACE = "com.lomiri.location.Service"
++SESSION_IFACE = "com.lomiri.location.Service.Session"
++SOCKET_DIR = "waydroid-location"
++SOCKET_NAME = "gnss.sock"
++RESEND_SECONDS = 1
++MAX_FIX_AGE_SECONDS = 60
++# Criteria: position required, no altitude, heading or velocity requirement,
++# 100 m horizontal accuracy (lets the network provider answer indoors).
++CRITERIA = (dbus.Boolean(True), dbus.Boolean(False), dbus.Boolean(False), dbus.Boolean(False),
++            dbus.Double(100.0), dbus.Boolean(False), dbus.Boolean(False), dbus.Boolean(False))
++
++_state = None
++
++
++def socket_dir(xdg_runtime_dir=None):
++    xdg = xdg_runtime_dir or tools.config.session_defaults["xdg_runtime_dir"]
++    return os.path.join(xdg, SOCKET_DIR)
++
++
++def prepare(xdg_runtime_dir):
++    """Creates the folder the container binds; before the container starts."""
++    path = socket_dir(xdg_runtime_dir)
++    os.makedirs(path, mode=0o755, exist_ok=True)
++    os.chmod(path, 0o755)
++    return path
++
++
++def _fix_time_ms(when_ns):
++    now_ms = int(time.time() * 1000)
++    try:
++        ms = int(when_ns) // 1000000
++    except (TypeError, ValueError):
++        return now_ms
++    # A clock the host service took from somewhere else (2020 or later, not in
++    # the future by more than a minute); otherwise now.
++    if ms < 1577836800000 or ms > now_ms + 60000:
++        return now_ms
++    return ms
++
++
++def parse_position(args):
++    """UpdatePosition's arguments: lat, lon, then altitude, horizontal and
++    vertical accuracy each as (present, [value]), then the time in ns."""
++    values = list(args)
++    lat = float(values[0])
++    lon = float(values[1])
++    i = 2
++
++    def optional():
++        nonlocal i
++        present = bool(values[i])
++        i += 1
++        if present:
++            value = float(values[i])
++            i += 1
++            return value
++        return None
++
++    alt = optional()
++    hacc = optional()
++    vacc = optional()
++    when = values[i] if i < len(values) else None
++    if not (-90 <= lat <= 90 and -180 <= lon <= 180) or math.isnan(lat) or math.isnan(lon):
++        raise ValueError("position out of range")
++    return {"time_ms": _fix_time_ms(when), "lat": lat, "lon": lon, "alt": alt,
++            "hacc": hacc, "vacc": vacc}
++
++
++def format_fix(fix, speed=None, bearing=None):
++    def num(v, fmt):
++        return "" if v is None else fmt.format(v)
++    return "$WDLOC,{},{},{},{},{},{},{},{}\n".format(
++        fix["time_ms"], "{:.8f}".format(fix["lat"]), "{:.8f}".format(fix["lon"]),
++        num(fix["alt"], "{:.1f}"), num(fix["hacc"], "{:.1f}"), num(fix["vacc"], "{:.1f}"),
++        num(speed, "{:.2f}"), num(bearing, "{:.1f}"))
++
++
++class _SessionObject(dbus.service.Object):
++    """Receives the host service's updates at the session path."""
++
++    def __init__(self, bus, path, manager):
++        self.manager = manager
++        dbus.service.Object.__init__(self, bus, path)
++
++    @dbus.service.method(SESSION_IFACE, in_signature=None, out_signature="")
++    def UpdatePosition(self, *args):
++        try:
++            self.manager.on_position(parse_position(args))
++        except (ValueError, IndexError, TypeError) as e:
++            logging.debug("Location: unreadable position update: {}".format(e))
++
++    @dbus.service.method(SESSION_IFACE, in_signature=None, out_signature="")
++    def UpdateHeading(self, *args):
++        try:
++            self.manager.bearing = math.degrees(float(args[0])) % 360.0
++        except (ValueError, IndexError, TypeError):
++            pass
++
++    @dbus.service.method(SESSION_IFACE, in_signature=None, out_signature="")
++    def UpdateVelocity(self, *args):
++        try:
++            self.manager.speed = max(0.0, float(args[0]))
++        except (ValueError, IndexError, TypeError):
++            pass
++
++
++class _Manager:
++    def __init__(self, path):
++        self.dir = path
++        self.socket_path = os.path.join(path, SOCKET_NAME)
++        self.listener = None
++        self.watches = []
++        self.clients = {}
++        self.bus = None
++        self.session_path = None
++        self.session_object = None
++        self.opening = False
++        self.last_fix = None
++        self.last_fix_at = 0.0
++        self.speed = None
++        self.bearing = None
++        self.resend_timer = None
++
++    # The socket the HAL connects to.
++    def listen(self):
++        try:
++            os.unlink(self.socket_path)
++        except FileNotFoundError:
++            pass
++        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
++        self.listener.bind(self.socket_path)
++        os.chmod(self.socket_path, 0o666)  # Android's gps user connects
++        self.listener.listen(4)
++        self.listener.setblocking(False)
++        self.watches.append(GLib.io_add_watch(self.listener.fileno(), GLib.IO_IN, self.on_accept))
++
++    def on_accept(self, fd, condition):
++        try:
++            conn, _ = self.listener.accept()
++        except OSError:
++            return True
++        conn.setblocking(False)
++        watch = GLib.io_add_watch(conn.fileno(), GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR,
++                                  self.on_client_event)
++        self.clients[conn.fileno()] = (conn, watch)
++        logging.info("Location: Android asks for locations")
++        if self.last_fix and time.monotonic() - self.last_fix_at < MAX_FIX_AGE_SECONDS:
++            self.send_line(format_fix(self.last_fix, self.speed, self.bearing))
++        self.open_session()
++        if self.resend_timer is None:
++            self.resend_timer = GLib.timeout_add_seconds(RESEND_SECONDS, self.on_resend)
++        return True
++
++    def on_client_event(self, fd, condition):
++        conn, _ = self.clients.get(fd, (None, None))
++        if conn is None:
++            return False
++        try:
++            data = conn.recv(256)
++        except BlockingIOError:
++            return True
++        except OSError:
++            data = b""
++        if data:
++            return True  # the HAL sends nothing; ignore
++        # Returning False removes this watch; drop_client must not remove it.
++        self.clients[fd] = (conn, None)
++        self.drop_client(fd)
++        return False
++
++    def drop_client(self, fd):
++        conn, watch = self.clients.pop(fd, (None, None))
++        if conn is None:
++            return
++        if watch:
++            GLib.source_remove(watch)
++        conn.close()
++        if not self.clients:
++            logging.info("Location: Android stopped asking for locations")
++            self.close_session()
++            if self.resend_timer is not None:
++                GLib.source_remove(self.resend_timer)
++                self.resend_timer = None
++
++    def send_line(self, line):
++        data = line.encode("ascii")
++        for fd in list(self.clients):
++            conn, _ = self.clients[fd]
++            try:
++                conn.sendall(data)
++            except (BlockingIOError, OSError):
++                # A HAL that stopped reading: drop it, it reconnects.
++                self.drop_client(fd)
++
++    def on_resend(self):
++        if not self.clients:
++            self.resend_timer = None
++            return False
++        if self.last_fix and time.monotonic() - self.last_fix_at < MAX_FIX_AGE_SECONDS:
++            self.send_line(format_fix(self.last_fix, self.speed, self.bearing))
++        return True
++
++    def on_position(self, fix):
++        self.last_fix = fix
++        self.last_fix_at = time.monotonic()
++        if self.clients:
++            self.send_line(format_fix(fix, self.speed, self.bearing))
++
++    # The host location service.
++    def system_bus(self):
++        if self.bus is None:
++            self.bus = dbus.SystemBus()
++            self.bus.add_signal_receiver(self.on_owner_changed, signal_name="NameOwnerChanged",
++                                         dbus_interface="org.freedesktop.DBus",
++                                         arg0=LS_BUS)
++        return self.bus
++
++    def on_owner_changed(self, name, old, new):
++        # The service restarted: its sessions are gone.
++        self.forget_session()
++        if new and self.clients:
++            self.open_session()
++
++    def open_session(self):
++        if self.session_path or self.opening:
++            return
++        self.opening = True
++        try:
++            service = self.system_bus().get_object(LS_BUS, LS_PATH, introspect=False)
++            service.CreateSessionForCriteria(*CRITERIA, dbus_interface=LS_IFACE,
++                                             signature="bbbbdbbb", timeout=30,
++                                             reply_handler=self.on_session,
++                                             error_handler=self.on_session_error)
++        except dbus.DBusException as e:
++            self.opening = False
++            logging.warning("Location: the host location service is not there: {}".format(e))
++
++    def on_session(self, path):
++        self.opening = False
++        if not self.clients:
++            self.session_path = str(path)
++            self.close_session()
++            return
++        self.session_path = str(path)
++        self.session_object = _SessionObject(self.bus, self.session_path, self)
++        session = self.bus.get_object(LS_BUS, self.session_path, introspect=False)
++        for method in ("StartPositionUpdates", "StartHeadingUpdates", "StartVelocityUpdates"):
++            getattr(session, method)(dbus_interface=SESSION_IFACE, reply_handler=lambda: None,
++                                     error_handler=lambda e, m=method: logging.debug(
++                                         "Location: {}: {}".format(m, e.get_dbus_name())))
++        logging.info("Location: forwarding the host location to Android")
++
++    def on_session_error(self, error):
++        self.opening = False
++        logging.warning("Location: the host location service refused a session: {}"
++                        .format(error.get_dbus_name()))
++
++    def close_session(self):
++        if self.session_path and self.bus is not None:
++            session = self.bus.get_object(LS_BUS, self.session_path, introspect=False)
++            for method in ("StopPositionUpdates", "StopHeadingUpdates", "StopVelocityUpdates"):
++                getattr(session, method)(dbus_interface=SESSION_IFACE, reply_handler=lambda: None,
++                                         error_handler=lambda e: None)
++        self.forget_session()
++
++    def forget_session(self):
++        if self.session_object is not None:
++            try:
++                self.session_object.remove_from_connection()
++            except (LookupError, dbus.DBusException):
++                pass
++        self.session_object = None
++        self.session_path = None
++        self.opening = False
++        self.speed = None
++        self.bearing = None
++
++    def close(self):
++        for fd in list(self.clients):
++            self.drop_client(fd)
++        for watch in self.watches:
++            GLib.source_remove(watch)
++        self.watches = []
++        if self.listener is not None:
++            self.listener.close()
++            self.listener = None
++        try:
++            os.unlink(self.socket_path)
++        except FileNotFoundError:
++            pass
++
++
++def start(args):
++    global _state
++    try:
++        manager = _Manager(prepare(None))
++        manager.listen()
++    except OSError as e:
++        logging.warning("Location: cannot listen for the GNSS HAL: {}".format(e))
++        return
++    _state = manager
++
++
++def stop(args):
++    global _state
++    if _state is not None:
++        _state.close()
++        _state = None

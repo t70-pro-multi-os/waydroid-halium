@@ -1,3 +1,13 @@
+waydroid (1.6.3-0ubports1+t70pro9) unstable; urgency=medium
+
+  * d/patches/0020: the host's location for Android apps. A session service
+    forwards the fixes of the host's location service (lomiri-location-
+    service: GNSS and network) to the Waydroid image's GNSS HAL over a socket
+    the container sees at /run/xdg/waydroid-location/gnss.sock, only while
+    Android asks; the host keeps the only connection to the GNSS hardware.
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 19:04:17 +0900
+
 waydroid (1.6.3-0ubports1+t70pro8) unstable; urgency=medium
 
   * d/patches/0019: Android apps in the app drawer, each in its own window.
