@@ -1,0 +1,99 @@
+Description: The host vendor's Codec2 codec lists for Android
+ On a Halium host 0015 declares the host's Codec2 store to Android, but
+ Codec2InfoBuilder only offers components a codec XML names. Waydroid's
+ vendor image includes media_codecs_c2.xml without shipping it (a missing
+ include is not an error), so the host's hardware video decoders
+ (c2.mtk.avc/hevc/vp9/...) never reached MediaCodecList and YouTube found no
+ video decoder. At every container start the host's
+ /vendor/etc/media_codecs_c2.xml and media_codecs_performance.xml, when the
+ host has them and the image does not, are copied to
+ /var/lib/waydroid/host_overlay/vendor and laid under the user's and the
+ package's overlays; stale copies are removed. The vendor type comes from
+ the configuration (args has none at container start). Without overlays a
+ file cannot be added to the read-only image, so that case only logs.
+Author: lexia lim <limlexia@gmail.com>
+Forwarded: no
+Last-Update: 2026-11-30
+---
+Index: src/tools/helpers/images.py
+===================================================================
+--- src.orig/tools/helpers/images.py
++++ src/tools/helpers/images.py
+@@ -216,14 +216,63 @@ def route_declared_host_aidls(args, cfg)
+ # overlay: system/ and vendor/ (the USB host feature declaration).
+ PACKAGE_OVERLAY = "/usr/share/waydroid-extra/overlay"
+ 
++# Files from the host's vendor partition that a Halium host's Codec2 store
++# (declared to Android by 0015) needs Android to have. Codec2InfoBuilder
++# offers only the components a codec XML names, and Waydroid's vendor image
++# includes media_codecs_c2.xml but does not ship it: without the host's copy
++# the host's hardware video decoders (c2.mtk.avc/hevc/vp9/...) never reach
++# MediaCodecList and apps such as YouTube find no video decoder. The
++# performance points let apps judge which sizes those decoders can play.
++HOST_VENDOR_FILES = ["etc/media_codecs_c2.xml", "etc/media_codecs_performance.xml"]
++
++# Waydroid's own copies of those host files, kept below the user's overlay
++# (refreshed at every container start, so a host update reaches Android).
++HOST_OVERLAY = tools.config.defaults["work"] + "/host_overlay"
++
++def host_vendor_files(cfg, image_vendor):
++    """Copy the HOST_VENDOR_FILES the host has and the image lacks into
++    HOST_OVERLAY/vendor, drop stale copies, and return the relative paths
++    now provided. Only for Halium vendors, whose host Codec2 store is
++    declared to Android."""
++    provided = []
++    halium = cfg["waydroid"].get("vendor_type", "").startswith("HALIUM")
++    for rel in HOST_VENDOR_FILES:
++        host = os.path.join("/vendor", rel)
++        copy = os.path.join(HOST_OVERLAY, "vendor", rel)
++        wanted = (halium and os.path.isfile(host)
++                  and not os.path.exists(os.path.join(image_vendor, rel)))
++        if not wanted:
++            with suppress(FileNotFoundError):
++                os.remove(copy)
++            continue
++        with open(host, "rb") as f:
++            data = f.read()
++        current = None
++        with suppress(OSError):
++            with open(copy, "rb") as f:
++                current = f.read()
++        if current != data:
++            os.makedirs(os.path.dirname(copy), mode=0o755, exist_ok=True)
++            tmp = copy + ".tmp"
++            with open(tmp, "wb") as f:
++                f.write(data)
++            os.chmod(tmp, 0o644)
++            os.replace(tmp, copy)
++            logging.info("Host " + rel + " copied for Android")
++        provided.append(rel)
++    return provided
++
+ def overlay_lower_dirs(part):
+     """The overlay layers above the image for part ("" or "/vendor"):
+     the user's overlay, then the package's if it is installed (it is on
+-    the read-only system, so it is never created here)."""
++    the read-only system, so it is never created here), then Waydroid's
++    copies of host vendor files (vendor only)."""
+     dirs = [tools.config.defaults["overlay"] + part]
+     packaged = PACKAGE_OVERLAY + (part or "/system")
+     if os.path.isdir(packaged):
+         dirs.append(packaged)
++    if part == "/vendor" and os.path.isdir(HOST_OVERLAY + part):
++        dirs.append(HOST_OVERLAY + part)
+     return dirs
+ 
+ def mount_rootfs(args, images_dir, session):
+@@ -247,6 +296,12 @@ def mount_rootfs(args, images_dir, sessi
+ 
+     helpers.mount.mount(args, images_dir + "/vendor.img",
+                            tools.config.defaults["rootfs"] + "/vendor")
++    host_files = host_vendor_files(cfg, tools.config.defaults["rootfs"] + "/vendor")
++    if host_files and cfg["waydroid"]["mount_overlays"] != "True":
++        # Without overlays a file can only be bound over one the read-only
++        # image already has, and host_vendor_files() picked missing ones.
++        logging.warning("Overlays are off: Android does not get the host's " +
++                        ", ".join(host_files) + "; video decoding may be missing")
+     if cfg["waydroid"]["mount_overlays"] == "True":
+         helpers.mount.mount_overlay(args, overlay_lower_dirs("/vendor") +
+                                           [tools.config.defaults["rootfs"] + "/vendor"],

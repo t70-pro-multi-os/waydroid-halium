@@ -1,3 +1,15 @@
+waydroid (1.6.3-0ubports1+t70pro11) unstable; urgency=medium
+
+  * d/patches/0022: on a Halium host the host's
+    /vendor/etc/media_codecs_c2.xml and media_codecs_performance.xml reach
+    Android's /vendor/etc through a Waydroid-managed overlay layer
+    (/var/lib/waydroid/host_overlay, below the user's overlay, refreshed at
+    every start). Waydroid's vendor image includes media_codecs_c2.xml but
+    does not ship it, so the host's hardware video decoders never appeared
+    in MediaCodecList and YouTube had no video decoder at all.
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 20:07:50 +0900
+
 waydroid (1.6.3-0ubports1+t70pro10) unstable; urgency=medium
 
   * d/patches/0021, d/bt: Bluetooth for Android apps, opt-in. The kernel has
