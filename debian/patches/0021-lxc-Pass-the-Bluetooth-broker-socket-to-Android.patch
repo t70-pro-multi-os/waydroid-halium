@@ -1,0 +1,28 @@
+Description: Pass the Bluetooth broker socket to Android
+ Android in Waydroid runs in its own network namespace, where the kernel has
+ no Bluetooth sockets (net/bluetooth/af_bluetooth.c: EAFNOSUPPORT outside the
+ initial namespace), so Android's Bluetooth HAL cannot open the host's
+ controller. Bind /run/waydroid-bt, where waydroid-bt-broker listens, into
+ the container at /dev/socket/waydroid-bt: the patched AOSP default HAL in
+ the image asks the broker for the controller's HCI user channel, which the
+ broker hands over only after the user allowed it (waydroid-bluetooth on).
+Author: lexia lim <limlexia@gmail.com>
+Forwarded: no
+Last-Update: 2026-11-30
+---
+--- a/tools/helpers/lxc.py
++++ b/tools/helpers/lxc.py
+@@ -327,6 +327,13 @@ def generate_nodes_lxc_config(args):
+         os.makedirs("/dev/bus/usb", exist_ok=True)
+     make_entry("/dev/bus/usb", options="rbind,create=dir,optional 0 0")
+ 
++    # Bluetooth: the kernel has no Bluetooth sockets in the container's
++    # network namespace, so Android's HAL asks waydroid-bt-broker on the host
++    # for the controller's HCI user channel. The broker hands it over only
++    # after the user allowed it (waydroid-bluetooth on). The directory is
++    # bound, so a broker socket made after the container started is reached.
++    make_entry("/run/waydroid-bt", "dev/socket/waydroid-bt", options="bind,create=dir,optional 0 0")
++
+     # TUN/TAP device node for VPN
+     make_entry("/dev/net/tun", "dev/tun")
+ 

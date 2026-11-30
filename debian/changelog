@@ -1,3 +1,16 @@
+waydroid (1.6.3-0ubports1+t70pro10) unstable; urgency=medium
+
+  * d/patches/0021, d/bt: Bluetooth for Android apps, opt-in. The kernel has
+    no Bluetooth sockets in the container's network namespace, so
+    waydroid-bt-broker (socket-activated, /run/waydroid-bt, bound into the
+    container at /dev/socket/waydroid-bt) opens the controller's HCI user
+    channel on the host and passes it to Android's HAL, only after the user
+    allowed it with waydroid-bluetooth on. It powers the controller off for
+    BlueZ first, and tells the user when Android takes it and when it comes
+    back. One owner at a time; off by default.
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 19:28:54 +0900
+
 waydroid (1.6.3-0ubports1+t70pro9) unstable; urgency=medium
 
   * d/patches/0020: the host's location for Android apps. A session service

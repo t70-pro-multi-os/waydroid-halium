@@ -1,0 +1,49 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# waydroid-bluetooth on|off|status
+#
+# Whether Android in Waydroid may take the host's Bluetooth controller.
+# Off by default. With "on", turning Bluetooth on in Android hands it the
+# controller (waydroid-bt-broker): Android's own Bluetooth then works (BLE,
+# GATT, RFCOMM, pairing in Android), and Ubuntu's Bluetooth devices
+# disconnect until Bluetooth is turned off in Android or Waydroid stops.
+# Devices paired on Ubuntu are paired again in Android (separate keys).
+# "off" also turns Bluetooth off in Android if it has the controller.
+set -eu
+allow=/var/lib/waydroid/bluetooth-handover
+
+need_root() {
+    if [ "$(id -u)" != 0 ]; then
+        exec pkexec "$0" "$@"
+    fi
+}
+
+case "${1:-status}" in
+on)
+    need_root "$@"
+    mkdir -p /var/lib/waydroid
+    echo "Android in Waydroid may take the Bluetooth controller (waydroid-bluetooth)" > "$allow"
+    echo "Allowed. Turning Bluetooth on in Android now takes the controller from Ubuntu;"
+    echo "Ubuntu's Bluetooth devices disconnect until it is turned off in Android or Waydroid stops."
+    ;;
+off)
+    need_root "$@"
+    rm -f "$allow"
+    if waydroid status 2>/dev/null | grep -E "^Container:[[:space:]]+RUNNING" >/dev/null; then
+        waydroid shell -- cmd bluetooth_manager disable >/dev/null 2>&1 || true
+    fi
+    echo "Not allowed. Android's Bluetooth stays off; the controller stays with Ubuntu."
+    ;;
+status)
+    if [ -e "$allow" ]; then
+        echo "on: Android may take the Bluetooth controller"
+    else
+        echo "off: the Bluetooth controller stays with Ubuntu"
+    fi
+    ;;
+*)
+    echo "usage: waydroid-bluetooth on|off|status" >&2
+    exit 2
+    ;;
+esac

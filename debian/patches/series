@@ -18,3 +18,4 @@
 0018-Pass-USB-devices-to-Android.patch
 0019-desktop-Android-apps-in-the-app-drawer.patch
 0020-location-Forward-the-host-location-to-Android.patch
+0021-lxc-Pass-the-Bluetooth-broker-socket-to-Android.patch

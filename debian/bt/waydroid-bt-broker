@@ -1,0 +1,267 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# waydroid-bt-broker: hands the host's Bluetooth controller to Android in
+# Waydroid, only when the user has allowed it (`waydroid-bluetooth on`).
+#
+# Android in Waydroid runs in its own network namespace, and the kernel has
+# no Bluetooth sockets there (net/bluetooth/af_bluetooth.c: EAFNOSUPPORT
+# outside the initial namespace). Android's Bluetooth HAL (the AOSP default
+# HAL, patched to ask here) therefore cannot open the controller itself.
+# When Android turns Bluetooth on, its HAL connects to this broker's socket,
+# bound into the container at /dev/socket/waydroid-bt/broker.sock, and sends
+# "open <index>". If the user has allowed it, the broker powers the
+# controller off for the host's BlueZ (the kernel refuses the user channel
+# of a powered controller), opens the HCI user channel here, passes that
+# socket with SCM_RIGHTS and answers "ok"; otherwise "error <reason>".
+#
+# The controller has one owner at a time. While Android has it, BlueZ loses
+# the adapter: the host's Bluetooth headphones, keyboards and mice
+# disconnect. When Android turns Bluetooth off or Waydroid stops, the HAL's
+# sockets close, the kernel gives the controller back and BlueZ powers it on
+# again. The user is told both times with a notification.
+#
+# Run by waydroid-bt-broker.service from waydroid-bt-broker.socket (systemd
+# socket activation), or with a socket path for testing.
+
+import ctypes
+import errno
+import logging
+import os
+import pwd
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+ALLOW_FILE = "/var/lib/waydroid/bluetooth-handover"
+
+AF_BLUETOOTH = 31
+BTPROTO_HCI = 1
+HCI_CHANNEL_USER = 1
+HCI_CHANNEL_CONTROL = 3
+HCI_DEV_NONE = 0xFFFF
+MGMT_OP_SET_POWERED = 0x0005
+MGMT_EV_CMD_COMPLETE = 0x0001
+MGMT_EV_CMD_STATUS = 0x0002
+
+MESSAGES = {
+    "taken": ("Android is using Bluetooth",
+              "Ubuntu's Bluetooth devices are disconnected until Bluetooth is "
+              "turned off in Android or Waydroid stops."),
+    "returned": ("Bluetooth is back on Ubuntu",
+                 "Android stopped using the Bluetooth controller."),
+}
+MESSAGES_KO = {
+    "taken": ("Android 가 블루투스를 쓰는 중",
+              "Android 에서 블루투스를 끄거나 Waydroid 를 닫을 때까지 우분투의 "
+              "블루투스 기기는 연결이 끊겨요."),
+    "returned": ("블루투스가 우분투로 돌아왔어요",
+                 "Android 가 블루투스 컨트롤러를 놓았어요."),
+}
+
+log = logging.getLogger("waydroid-bt-broker")
+
+
+class SockaddrHci(ctypes.Structure):
+    _fields_ = [("family", ctypes.c_ushort),
+                ("dev", ctypes.c_ushort),
+                ("channel", ctypes.c_ushort)]
+
+
+class Host:
+    """The host operations, kept apart so tests can replace them."""
+
+    def __init__(self):
+        self._libc = ctypes.CDLL(None, use_errno=True)
+
+    def allowed(self):
+        return os.path.exists(ALLOW_FILE)
+
+    def hci_socket(self, dev, channel):
+        sock = socket.socket(AF_BLUETOOTH, socket.SOCK_RAW | socket.SOCK_CLOEXEC, BTPROTO_HCI)
+        addr = SockaddrHci(AF_BLUETOOTH, dev, channel)
+        if self._libc.bind(sock.fileno(), ctypes.byref(addr), ctypes.sizeof(addr)) != 0:
+            err = ctypes.get_errno()
+            sock.close()
+            raise OSError(err, os.strerror(err))
+        return sock
+
+    def power_off(self, index):
+        """Power the controller off for BlueZ (MGMT_OP_SET_POWERED 0)."""
+        with self.hci_socket(HCI_DEV_NONE, HCI_CHANNEL_CONTROL) as mgmt:
+            mgmt.settimeout(2)
+            mgmt.send(struct.pack("<HHHB", MGMT_OP_SET_POWERED, index, 1, 0))
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                try:
+                    event = mgmt.recv(1024)
+                except socket.timeout:
+                    break
+                if len(event) < 9:
+                    continue
+                code, ev_index, _ = struct.unpack_from("<HHH", event)
+                opcode, status = struct.unpack_from("<HB", event, 6)
+                if code in (MGMT_EV_CMD_COMPLETE, MGMT_EV_CMD_STATUS) \
+                        and ev_index == index and opcode == MGMT_OP_SET_POWERED:
+                    return status
+        return None
+
+    def open_user_channel(self, index):
+        """The controller's HCI user channel; retried for 2 s while BlueZ
+        lets go of it (EBUSY)."""
+        deadline = time.monotonic() + 2
+        while True:
+            try:
+                return self.hci_socket(index, HCI_CHANNEL_USER)
+            except OSError as e:
+                if e.errno != errno.EBUSY or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
+
+    def notify(self, what):
+        """A desktop notification in each user session (best effort)."""
+        ko = os.environ.get("LANG", "").startswith("ko") or _system_lang().startswith("ko")
+        summary, body = (MESSAGES_KO if ko else MESSAGES)[what]
+        for entry in _user_buses():
+            uid, bus = entry
+            try:
+                user = pwd.getpwuid(uid).pw_name
+            except KeyError:
+                continue
+            env = {"DBUS_SESSION_BUS_ADDRESS": "unix:path=" + bus, "PATH": "/usr/bin:/bin"}
+            cmd = ["runuser", "-u", user, "--", "gdbus", "call", "--session",
+                   "--dest", "org.freedesktop.Notifications",
+                   "--object-path", "/org/freedesktop/Notifications",
+                   "--method", "org.freedesktop.Notifications.Notify",
+                   "Bluetooth", "0", "bluetooth-active", summary, body, "[]", "{}", "8000"]
+            try:
+                subprocess.run(cmd, env=env, timeout=5,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+
+def _system_lang():
+    try:
+        with open("/etc/default/locale") as f:
+            for line in f:
+                if line.startswith("LANG="):
+                    return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return ""
+
+
+def _user_buses():
+    try:
+        names = os.listdir("/run/user")
+    except OSError:
+        return []
+    out = []
+    for name in names:
+        if name.isdigit() and int(name) >= 1000:
+            bus = os.path.join("/run/user", name, "bus")
+            if os.path.exists(bus):
+                out.append((int(name), bus))
+    return out
+
+
+class Broker:
+    def __init__(self, host):
+        self.host = host
+        self.lock = threading.Lock()
+        self.owner = None  # the connection that has the controller
+
+    def serve(self, listener):
+        while True:
+            conn, _ = listener.accept()
+            threading.Thread(target=self.handle, args=(conn,), daemon=True).start()
+
+    def handle(self, conn):
+        with conn:
+            try:
+                request = conn.recv(64).decode("ascii", "replace").strip()
+            except OSError:
+                return
+            parts = request.split()
+            if len(parts) != 2 or parts[0] != "open" or not parts[1].isdigit() \
+                    or int(parts[1]) > 15:
+                self._answer(conn, "error bad request")
+                return
+            index = int(parts[1])
+
+            if not self.host.allowed():
+                log.info("Android asked for hci%d: not allowed (waydroid-bluetooth on)", index)
+                self._answer(conn, "error not allowed: run 'waydroid-bluetooth on' on the host")
+                return
+            with self.lock:
+                if self.owner is not None:
+                    self._answer(conn, "error busy")
+                    return
+                self.owner = conn
+
+            try:
+                status = self.host.power_off(index)
+                log.info("hci%d powered off for BlueZ (status %s)", index, status)
+                channel = self.host.open_user_channel(index)
+            except OSError as e:
+                log.warning("hci%d: %s", index, e)
+                self._answer(conn, "error " + e.strerror if e.strerror else "error " + str(e))
+                with self.lock:
+                    self.owner = None
+                return
+
+            with channel:
+                try:
+                    conn.sendmsg([b"ok\n"],
+                                 [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                                   struct.pack("i", channel.fileno()))])
+                except OSError as e:
+                    log.warning("could not pass hci%d to Android: %s", index, e)
+                    with self.lock:
+                        self.owner = None
+                    return
+            # Android's HAL now holds the only reference to the user channel.
+            log.info("hci%d handed to Android", index)
+            self.host.notify("taken")
+
+            # The HAL keeps this connection open while it has the controller.
+            try:
+                while conn.recv(64):
+                    pass
+            except OSError:
+                pass
+            with self.lock:
+                self.owner = None
+            log.info("hci%d back on the host", index)
+            self.host.notify("returned")
+
+    @staticmethod
+    def _answer(conn, text):
+        try:
+            conn.sendall((text + "\n").encode())
+        except OSError:
+            pass
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    if len(sys.argv) > 1:
+        path = sys.argv[1]
+        with __import__("contextlib").suppress(FileNotFoundError):
+            os.unlink(path)
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener.bind(path)
+        listener.listen(4)
+    elif os.environ.get("LISTEN_PID") == str(os.getpid()) and os.environ.get("LISTEN_FDS") == "1":
+        listener = socket.socket(fileno=3)
+    else:
+        sys.exit("waydroid-bt-broker: run from waydroid-bt-broker.socket, or give a socket path")
+    Broker(Host()).serve(listener)
+
+
+if __name__ == "__main__":
+    main()
