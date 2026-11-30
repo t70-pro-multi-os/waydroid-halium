@@ -1,0 +1,246 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Settings > Android: the few steps that need root, run by pkexec.
+
+  waydroid-manager-helper set-cfg KEY True|False   (KEY: shared_folders,
+                                                   usb_host, location,
+                                                   app_launchers)
+  waydroid-manager-helper apply                    waydroid upgrade -o: new
+                                                   lxc config and props, the
+                                                   container restarted if up
+  waydroid-manager-helper nav-mode threebutton|gestural
+  waydroid-manager-helper density DPI|reset
+  waydroid-manager-helper bluetooth on|off
+  waydroid-manager-helper upgrade                  waydroid upgrade (images)
+  waydroid-manager-helper export-logs              a .tar.gz in ~/Documents
+  waydroid-manager-helper clear-app PACKAGE        (polkit: password)
+  waydroid-manager-helper reset                    (polkit: password)
+
+polkit: org.t70pro.waydroid.manage (the device's administrator, local and
+active, without a password), org.t70pro.waydroid.clear-app and
+org.t70pro.waydroid.reset (password every time). Every argument is checked
+against a fixed list or pattern; nothing from the caller reaches a shell.
+"""
+import configparser
+import datetime
+import io
+import os
+import pwd
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+WORK = os.environ.get("WAYDROID_MANAGER_WORK", "/var/lib/waydroid")
+CFG = os.path.join(WORK, "waydroid.cfg")
+WAYDROID = os.environ.get("WAYDROID_MANAGER_WAYDROID", "/usr/bin/waydroid")
+BLUETOOTH = os.environ.get("WAYDROID_MANAGER_BLUETOOTH", "/usr/bin/waydroid-bluetooth")
+MOUNTINFO = os.environ.get("WAYDROID_MANAGER_MOUNTINFO", "/proc/self/mountinfo")
+
+CFG_KEYS = ("shared_folders", "usb_host", "location", "app_launchers")
+PACKAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")
+NAV_OVERLAYS = {
+    "threebutton": "com.android.internal.systemui.navbar.threebutton",
+    "gestural": "com.android.internal.systemui.navbar.gestural",
+}
+
+
+class Usage(Exception):
+    pass
+
+
+def run(argv, timeout=120):
+    p = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       timeout=timeout, check=False)
+    return p.returncode, p.stdout.decode("utf-8", "replace")
+
+
+def container_running():
+    code, out = run([WAYDROID, "status"], timeout=30)
+    return code == 0 and re.search(r"^Container:\s*RUNNING", out, re.M) is not None
+
+
+def android(*argv, timeout=60):
+    """A command in Android as root (lxc-attach through waydroid shell)."""
+    if not container_running():
+        print("Android is not running", file=sys.stderr)
+        return 3
+    code, out = run([WAYDROID, "shell", "--"] + list(argv), timeout=timeout)
+    sys.stdout.write(out)
+    return code
+
+
+def caller():
+    """The user pkexec ran us for (PKEXEC_UID), never root by default."""
+    uid = os.environ.get("PKEXEC_UID")
+    if uid is None or not uid.isdigit():
+        raise Usage("run through pkexec")
+    return pwd.getpwuid(int(uid))
+
+
+def set_cfg(key, value):
+    if key not in CFG_KEYS or value not in ("True", "False"):
+        raise Usage("set-cfg KEY True|False, KEY one of " + ", ".join(CFG_KEYS))
+    cfg = configparser.ConfigParser()
+    cfg.optionxform = str  # waydroid's keys and props keep their case
+    if not cfg.read(CFG):
+        print("no " + CFG + ": Waydroid is not set up", file=sys.stderr)
+        return 3
+    if not cfg.has_section("waydroid"):
+        cfg.add_section("waydroid")
+    cfg.set("waydroid", key, value)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(CFG), prefix=".waydroid.cfg.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            cfg.write(f)
+        st = os.stat(CFG)
+        os.chmod(tmp, st.st_mode & 0o7777)
+        os.chown(tmp, st.st_uid, st.st_gid)
+        os.replace(tmp, CFG)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    print("{} = {}".format(key, value))
+    return 0
+
+
+def mounts_under(path):
+    """Mount points at or below path (mountinfo field 5, octal escapes)."""
+    path = os.path.realpath(path)
+    found = []
+    with open(MOUNTINFO) as f:
+        for line in f:
+            fields = line.split()
+            if len(fields) < 5:
+                continue
+            mp = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[4])
+            if mp == path or mp.startswith(path.rstrip("/") + "/"):
+                found.append(mp)
+    return found
+
+
+def reset():
+    """Android's data back to a first start; the images stay.
+
+    The user's folders are bound into data/media while Android runs (0024):
+    stop it first and refuse while anything is still mounted below the data
+    folder, and never cross into another file system."""
+    user = caller()
+    data = os.path.join(user.pw_dir, ".local/share/waydroid/data")
+    run([WAYDROID, "container", "stop"], timeout=120)
+    if container_running():
+        print("Android is still running; stop it first", file=sys.stderr)
+        return 3
+    if os.path.islink(data):
+        print(data + " is a link; not touching it", file=sys.stderr)
+        return 3
+    if not os.path.isdir(data):
+        print("nothing to reset")
+        return 0
+    busy = mounts_under(data)
+    if busy:
+        print("still mounted below the data folder, nothing deleted:\n  " + "\n  ".join(busy),
+              file=sys.stderr)
+        return 3
+    code, out = run(["rm", "-rf", "--one-file-system", "--", data], timeout=600)
+    sys.stdout.write(out)
+    if code != 0:
+        return code
+    apps = os.path.join(user.pw_dir, ".local/share/applications")
+    if os.path.isdir(apps):
+        for name in os.listdir(apps):
+            if name.startswith("waydroid.") and name.endswith(".desktop"):
+                os.unlink(os.path.join(apps, name))
+    print("Android reset; it starts as new next time")
+    return 0
+
+
+def export_logs():
+    user = caller()
+    docs = os.path.join(user.pw_dir, "Documents")
+    if not os.path.isdir(docs):
+        os.makedirs(docs, mode=0o755)
+        os.chown(docs, user.pw_uid, user.pw_gid)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_path = os.path.join(docs, "waydroid-log-{}.tar.gz".format(stamp))
+
+    def add_bytes(tar, name, data):
+        info = tarfile.TarInfo(name)
+        info.size = len(data)
+        info.mtime = int(datetime.datetime.now().timestamp())
+        tar.addfile(info, io.BytesIO(data))
+
+    def add_file(tar, path, name, tail=None):
+        try:
+            with open(path, "rb") as f:
+                if tail:
+                    f.seek(0, os.SEEK_END)
+                    f.seek(max(0, f.tell() - tail))
+                add_bytes(tar, name, f.read())
+        except OSError as e:
+            add_bytes(tar, name + ".missing", str(e).encode())
+
+    with tarfile.open(out_path, "w:gz") as tar:
+        add_bytes(tar, "status.txt", run([WAYDROID, "status"], timeout=30)[1].encode())
+        add_bytes(tar, "packages.txt", run(["dpkg-query", "-W", "waydroid*"], timeout=30)[1].encode())
+        add_file(tar, os.path.join(WORK, "waydroid.log"), "waydroid.log", tail=4 << 20)
+        add_file(tar, CFG, "waydroid.cfg")
+        add_file(tar, os.path.join(WORK, "waydroid_base.prop"), "waydroid_base.prop")
+        for n in ("config", "config_nodes", "config_session"):
+            add_file(tar, os.path.join(WORK, "lxc/waydroid", n), "lxc/" + n)
+        if container_running():
+            add_bytes(tar, "logcat.txt",
+                      run([WAYDROID, "shell", "--", "logcat", "-d", "-b", "all"], timeout=120)[1].encode())
+    os.chown(out_path, user.pw_uid, user.pw_gid)
+    os.chmod(out_path, 0o644)
+    print(out_path)
+    return 0
+
+
+def main(argv):
+    if not argv:
+        raise Usage(__doc__)
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "set-cfg" and len(rest) == 2:
+        return set_cfg(*rest)
+    if cmd == "apply" and not rest:
+        code, out = run([WAYDROID, "upgrade", "-o"], timeout=600)
+        sys.stdout.write(out)
+        return code
+    if cmd == "nav-mode" and len(rest) == 1 and rest[0] in NAV_OVERLAYS:
+        return android("cmd", "overlay", "enable-exclusive", "--category", NAV_OVERLAYS[rest[0]])
+    if cmd == "density" and len(rest) == 1:
+        if rest[0] == "reset":
+            return android("cmd", "window", "density", "reset")
+        if rest[0].isdigit() and 120 <= int(rest[0]) <= 640:
+            return android("cmd", "window", "density", rest[0])
+        raise Usage("density 120..640|reset")
+    if cmd == "bluetooth" and len(rest) == 1 and rest[0] in ("on", "off"):
+        code, out = run([BLUETOOTH, rest[0]], timeout=60)
+        sys.stdout.write(out)
+        return code
+    if cmd == "upgrade" and not rest:
+        code, out = run([WAYDROID, "upgrade"], timeout=3600)
+        sys.stdout.write(out)
+        return code
+    if cmd == "export-logs" and not rest:
+        return export_logs()
+    if cmd == "clear-app" and len(rest) == 1 and PACKAGE_RE.match(rest[0]):
+        return android("pm", "clear", "--user", "0", rest[0])
+    if cmd == "reset" and not rest:
+        return reset()
+    raise Usage(__doc__)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Usage as e:
+        print(str(e).strip(), file=sys.stderr)
+        sys.exit(2)
+    except subprocess.TimeoutExpired as e:
+        print("timed out: {}".format(" ".join(e.cmd)), file=sys.stderr)
+        sys.exit(124)

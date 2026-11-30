@@ -22,3 +22,4 @@
 0023-lxc-Host-vendor-and-odm-by-their-real-paths.patch
 0024-Share-the-host-user-folders-with-Android.patch
 0025-lxc-ffmpeg-video-decoders-after-the-host-s-hardware-ones.patch
+0026-Manager-switches-USB-location-app-launchers.patch

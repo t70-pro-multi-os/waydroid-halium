@@ -1,3 +1,20 @@
+waydroid (1.6.3-0ubports1+t70pro16) unstable; urgency=medium
+
+  * Settings > Android (lomiri-system-settings) does its root steps through
+    a new pkexec helper, /usr/libexec/waydroid-manager-helper, with fixed
+    commands and checked arguments: set-cfg (shared_folders, usb_host,
+    location, app_launchers), apply (waydroid upgrade -o), nav-mode,
+    density, bluetooth on|off, upgrade, export-logs, clear-app, reset.
+    polkit: org.t70pro.waydroid.manage without a password for the local
+    active administrator; clear-app and reset ask for the password. reset
+    stops Android first and refuses while anything is mounted below the
+    data folder (the shared folders of 0024), never crossing file systems.
+    Depends on pkexec. Unit tests: debian/manager/test_*.py.
+  * d/patches/0026: waydroid.cfg switches usb_host, location and
+    app_launchers (all default on as before).
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 22:27:33 +0900
+
 waydroid (1.6.3-0ubports1+t70pro15) unstable; urgency=medium
 
   * d/patches/0022 dropped: with 0023 Android reads the host's codec lists

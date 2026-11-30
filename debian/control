@@ -20,6 +20,7 @@ Depends: ${misc:Depends},
          dbus,
          acl,
          bindfs,
+         pkexec | policykit-1,
          waydroid-sensors
 Description: Android™ application support
  waydroid allows running a separate Android™ environment
