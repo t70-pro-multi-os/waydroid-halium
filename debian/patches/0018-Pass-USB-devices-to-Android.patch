@@ -3,8 +3,8 @@ Description: Pass USB devices to Android
  openDevice) watches /dev/bus/usb through libusbhost with inotify. The
  container's /dev is a tmpfs with chosen nodes, so Android saw no USB
  devices. Bind the host's /dev/bus/usb into it as a live directory:
- devtmpfs adds and removes the nodes and inotify reports them (netlink
- uevents do not reach the container's network namespace).
+ devtmpfs adds and removes the nodes, with the group the package's udev
+ rule gives them, and inotify reports them.
  .
  Android only starts its USB host manager when the system declares
  android.hardware.usb.host, which the image does not. The package ships the
@@ -70,7 +70,7 @@ Index: wds/tools/helpers/lxc.py
  
 +    # USB devices for Android's UsbManager (USB host API). A live bind of
 +    # the directory: devtmpfs adds and removes the nodes and libusbhost
-+    # follows them with inotify (uevents do not reach the container).
++    # follows them with inotify.
 +    # Android's system_server opens them as the usb group (AID_USB, 1018);
 +    # the package's udev rule gives that group access on the host.
 +    # devtmpfs makes /dev/bus/usb with the first USB device; make it now so
