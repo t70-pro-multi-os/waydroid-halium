@@ -14,7 +14,7 @@ Index: src/tools/helpers/images.py
 ===================================================================
 --- src.orig/tools/helpers/images.py
 +++ src/tools/helpers/images.py
-@@ -313,9 +313,11 @@ def mount_rootfs(args, images_dir, sessi
+@@ -258,9 +258,11 @@ def mount_rootfs(args, images_dir, sessi
          if os.path.isdir(egl_path):
              helpers.mount.bind(
                  args, egl_path, tools.config.defaults["rootfs"] + egl_path)

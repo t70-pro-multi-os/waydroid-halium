@@ -1,5 +1,6 @@
 debian/waydroid-container-wrapper /usr/libexec
 debian/usb-host/android.hardware.usb.host.xml /usr/share/waydroid-extra/overlay/vendor/etc/permissions
+debian/usb-host/android.software.midi.xml /usr/share/waydroid-extra/overlay/vendor/etc/permissions
 debian/bt/waydroid-bt-broker /usr/libexec
 debian/bt/waydroid-bluetooth /usr/bin
 debian/bt/waydroid-bt-broker.socket /lib/systemd/system

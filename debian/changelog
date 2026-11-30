@@ -1,3 +1,19 @@
+waydroid (1.6.3-0ubports1+t70pro15) unstable; urgency=medium
+
+  * d/patches/0022 dropped: with 0023 Android reads the host's codec lists
+    from /vendor_extra, so copying them into an overlay is no longer
+    needed. Leftover copies in /var/lib/waydroid/host_overlay are not
+    used any more.
+  * d/patches/0025: when the host's hardware Codec2 stores are in use, the
+    container's ffmpeg video decoders (CPU) rank after them, as a fallback
+    for the formats the hardware does not decode; ffmpeg's audio decoders
+    keep their rank.
+  * d/usb-host: declare android.software.midi, as the T70's stock Android
+    does, so Android's USB manager offers USB MIDI devices (their ALSA raw
+    MIDI ports) to Android MIDI apps.
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 21:01:31 +0900
+
 waydroid (1.6.3-0ubports1+t70pro14) unstable; urgency=medium
 
   * d/patches/0024: the host user's Downloads, Documents, Pictures, Music

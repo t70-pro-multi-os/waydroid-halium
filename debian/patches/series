@@ -19,6 +19,6 @@
 0019-desktop-Android-apps-in-the-app-drawer.patch
 0020-location-Forward-the-host-location-to-Android.patch
 0021-lxc-Pass-the-Bluetooth-broker-socket-to-Android.patch
-0022-images-The-host-Codec2-codec-lists-for-Android.patch
 0023-lxc-Host-vendor-and-odm-by-their-real-paths.patch
 0024-Share-the-host-user-folders-with-Android.patch
+0025-lxc-ffmpeg-video-decoders-after-the-host-s-hardware-ones.patch
