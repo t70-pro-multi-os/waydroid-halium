@@ -19,6 +19,7 @@ Depends: ${misc:Depends},
          python3-dbus,
          dbus,
          acl,
+         bindfs,
          waydroid-sensors
 Description: Android™ application support
  waydroid allows running a separate Android™ environment

@@ -1,3 +1,18 @@
+waydroid (1.6.3-0ubports1+t70pro14) unstable; urgency=medium
+
+  * d/patches/0024: the host user's Downloads, Documents, Pictures, Music
+    and Videos folders appear in Android's storage as Download, Documents,
+    Pictures, Music and Movies, and the drives udisks2 mounts for the user
+    (USB sticks, SD cards) under USB. bindfs views over /data/media/0 make
+    the files MediaProvider's own inside Android and the user's on the
+    host; Android's earlier files in those folders move into the host
+    folders once, nothing overwritten. An inotify and mount watcher asks
+    MediaProvider to scan host-side changes while Android runs.
+    shared_folders = False in waydroid.cfg turns it off.
+  * d/control: depend on bindfs.
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 20:52:28 +0900
+
 waydroid (1.6.3-0ubports1+t70pro13) unstable; urgency=medium
 
   * d/bt: Android's Bluetooth switch is the opt-in. waydroid-bt-broker hands

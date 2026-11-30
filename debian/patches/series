@@ -21,3 +21,4 @@
 0021-lxc-Pass-the-Bluetooth-broker-socket-to-Android.patch
 0022-images-The-host-Codec2-codec-lists-for-Android.patch
 0023-lxc-Host-vendor-and-odm-by-their-real-paths.patch
+0024-Share-the-host-user-folders-with-Android.patch
