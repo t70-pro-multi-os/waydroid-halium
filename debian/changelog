@@ -1,3 +1,12 @@
+waydroid (1.6.3-0ubports1+t70pro12) unstable; urgency=medium
+
+  * d/patches/0023: bind the host vendor and odm by their real paths.
+    /vendor and /odm are symlinks on Ubuntu Touch and LXC skipped the
+    optional vendor_extra mount, so Android never read the host vendor's
+    codec lists (media_codecs_c2.xml) or media profiles.
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 20:25:10 +0900
+
 waydroid (1.6.3-0ubports1+t70pro11) unstable; urgency=medium
 
   * d/patches/0022: on a Halium host the host's
