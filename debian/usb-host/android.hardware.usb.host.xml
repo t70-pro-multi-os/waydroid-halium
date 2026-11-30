@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Waydroid on Ubuntu Touch: the host's USB devices are in the container
+     (/dev/bus/usb), so Android's USB host API can use them. -->
+<permissions>
+    <feature name="android.hardware.usb.host" />
+</permissions>

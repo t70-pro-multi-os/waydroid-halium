@@ -18,6 +18,7 @@ Depends: ${misc:Depends},
          python3-gi,
          python3-dbus,
          dbus,
+         acl,
          waydroid-sensors
 Description: Android™ application support
  waydroid allows running a separate Android™ environment

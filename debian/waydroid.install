@@ -1,1 +1,2 @@
 debian/waydroid-container-wrapper /usr/libexec
+debian/usb-host/android.hardware.usb.host.xml /usr/share/waydroid-extra/overlay/vendor/etc/permissions

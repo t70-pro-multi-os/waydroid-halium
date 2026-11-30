@@ -1,3 +1,14 @@
+waydroid (1.6.3-0ubports1+t70pro7) unstable; urgency=medium
+
+  * d/patches/0018: USB devices for Android. The host's /dev/bus/usb is a
+    live bind in the container (libusbhost follows it with inotify), the
+    package declares android.hardware.usb.host through an overlay under
+    /usr/share/waydroid-extra/overlay (mounted under the user's overlay),
+    and a udev rule gives Android's usb group (AID 1018) access to USB
+    device nodes. Depends on acl for setfacl.
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 18:41:07 +0900
+
 waydroid (1.6.3-0ubports1+t70pro6) unstable; urgency=medium
 
   * d/patches/0017: take the vendor type from the configuration. Only init

@@ -1,0 +1,84 @@
+Description: Pass USB devices to Android
+ Android's UsbManager (the USB host API: device list, per-app permission,
+ openDevice) watches /dev/bus/usb through libusbhost with inotify. The
+ container's /dev is a tmpfs with chosen nodes, so Android saw no USB
+ devices. Bind the host's /dev/bus/usb into it as a live directory:
+ devtmpfs adds and removes the nodes and inotify reports them (netlink
+ uevents do not reach the container's network namespace).
+ .
+ Android only starts its USB host manager when the system declares
+ android.hardware.usb.host, which the image does not. The package ships the
+ declaration under /usr/share/waydroid-extra/overlay/vendor; mount_rootfs
+ lays that directory under the user's overlay when overlays are on.
+Author: lexia lim <limlexia@gmail.com>
+Forwarded: no
+Last-Update: 2026-11-30
+---
+Index: wds/tools/helpers/images.py
+===================================================================
+--- wds.orig/tools/helpers/images.py
++++ wds/tools/helpers/images.py
+@@ -212,14 +212,28 @@ def route_declared_host_aidls(args, cfg)
+     helpers.mount.bind_file(args, path, conf)
+     logging.info("Routing to the host as well: " + ", ".join(missing))
+ 
++# Files the waydroid package ships for Android, laid under the user's own
++# overlay: system/ and vendor/ (the USB host feature declaration).
++PACKAGE_OVERLAY = "/usr/share/waydroid-extra/overlay"
++
++def overlay_lower_dirs(part):
++    """The overlay layers above the image for part ("" or "/vendor"):
++    the user's overlay, then the package's if it is installed (it is on
++    the read-only system, so it is never created here)."""
++    dirs = [tools.config.defaults["overlay"] + part]
++    packaged = PACKAGE_OVERLAY + (part or "/system")
++    if os.path.isdir(packaged):
++        dirs.append(packaged)
++    return dirs
++
+ def mount_rootfs(args, images_dir, session):
+     cfg = tools.config.load(args)
+     helpers.mount.mount(args, images_dir + "/system.img",
+                         tools.config.defaults["rootfs"], umount=True)
+     if cfg["waydroid"]["mount_overlays"] == "True":
+         try:
+-            helpers.mount.mount_overlay(args, [tools.config.defaults["overlay"],
+-                                               tools.config.defaults["rootfs"]],
++            helpers.mount.mount_overlay(args, overlay_lower_dirs("") +
++                                              [tools.config.defaults["rootfs"]],
+                                     tools.config.defaults["rootfs"],
+                                     upper_dir=tools.config.defaults["overlay_rw"] + "/system",
+                                     work_dir=tools.config.defaults["overlay_work"] + "/system")
+@@ -234,8 +248,8 @@ def mount_rootfs(args, images_dir, sessi
+     helpers.mount.mount(args, images_dir + "/vendor.img",
+                            tools.config.defaults["rootfs"] + "/vendor")
+     if cfg["waydroid"]["mount_overlays"] == "True":
+-        helpers.mount.mount_overlay(args, [tools.config.defaults["overlay"] + "/vendor",
+-                                           tools.config.defaults["rootfs"] + "/vendor"],
++        helpers.mount.mount_overlay(args, overlay_lower_dirs("/vendor") +
++                                          [tools.config.defaults["rootfs"] + "/vendor"],
+                                     tools.config.defaults["rootfs"] + "/vendor",
+                                     upper_dir=tools.config.defaults["overlay_rw"] + "/vendor",
+                                     work_dir=tools.config.defaults["overlay_work"] + "/vendor")
+Index: wds/tools/helpers/lxc.py
+===================================================================
+--- wds.orig/tools/helpers/lxc.py
++++ wds/tools/helpers/lxc.py
+@@ -316,6 +316,17 @@ def generate_nodes_lxc_config(args):
+     make_entry("none", "dev/pts", "devpts", "defaults,mode=644,ptmxmode=666,create=dir 0 0", False)
+     make_entry("/dev/uhid")
+ 
++    # USB devices for Android's UsbManager (USB host API). A live bind of
++    # the directory: devtmpfs adds and removes the nodes and libusbhost
++    # follows them with inotify (uevents do not reach the container).
++    # Android's system_server opens them as the usb group (AID_USB, 1018);
++    # the package's udev rule gives that group access on the host.
++    # devtmpfs makes /dev/bus/usb with the first USB device; make it now so
++    # the bind exists before an OTG device is plugged in after start.
++    with suppress(OSError):
++        os.makedirs("/dev/bus/usb", exist_ok=True)
++    make_entry("/dev/bus/usb", options="rbind,create=dir,optional 0 0")
++
+     # TUN/TAP device node for VPN
+     make_entry("/dev/net/tun", "dev/tun")
+ 
