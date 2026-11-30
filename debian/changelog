@@ -1,3 +1,20 @@
+waydroid (1.6.3-0ubports1+t70pro18) unstable; urgency=medium
+
+  * d/manager: waydroid-manager-helper no longer writes or deletes in the
+    caller's home as root. export-logs collects as root, then writes as
+    the caller (forked child, setgroups/setgid/setuid): ~/Documents must be
+    a real folder the caller owns (made if missing), the file is created
+    with O_EXCL|O_NOFOLLOW through O_DIRECTORY|O_NOFOLLOW fds. reset refuses
+    a data folder reached through a symlink anywhere below the home, and
+    removes the launchers as the caller without following links. Before,
+    a symlinked ~/Documents or target name made root create a user-owned
+    file wherever it pointed, under the passwordless polkit action.
+    Tests: 6 more (symlinked Documents, symlink at the target name,
+    dangling link, someone else's Documents, linked data parent, linked
+    applications folder).
+
+ -- lexia lim <limlexia@gmail.com>  Mon, 30 Nov 2026 23:02:09 +0900
+
 waydroid (1.6.3-0ubports1+t70pro17) unstable; urgency=medium
 
   * d/patches/0018: the description and the code comment no longer say

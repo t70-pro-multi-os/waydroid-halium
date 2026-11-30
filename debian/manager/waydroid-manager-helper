@@ -27,7 +27,7 @@ import io
 import os
 import pwd
 import re
-import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -122,24 +122,81 @@ def mounts_under(path):
     return found
 
 
+def as_caller(user, fn):
+    """Run fn() in a child with the caller's uid and gid, so nothing done in
+    the caller's home has more rights than the caller (no symlink in it can
+    make root write or delete elsewhere). Returns fn's exit code."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    pid = os.fork()
+    if pid == 0:
+        code = 1
+        try:
+            if os.geteuid() == 0:
+                os.setgroups([])
+                os.setgid(user.pw_gid)
+                os.setuid(user.pw_uid)
+            if os.getuid() != user.pw_uid or os.geteuid() != user.pw_uid:
+                raise PermissionError("could not drop to uid {}".format(user.pw_uid))
+            code = fn()
+        except Exception as e:  # report and fail, never fall back to root
+            print(str(e), file=sys.stderr)
+            code = 3
+        finally:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(code if isinstance(code, int) else 1)
+    _, status = os.waitpid(pid, 0)
+    return os.waitstatus_to_exitcode(status)
+
+
+def open_dirs(top, parts):
+    """An O_DIRECTORY|O_NOFOLLOW fd for top/parts..., one component at a
+    time: a symlink anywhere on the way fails (ELOOP/ENOTDIR)."""
+    fd = os.open(top, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for part in parts:
+            nfd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = nfd
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def no_links_below(top, parts):
+    """True when every component of top/parts exists and none is a symlink."""
+    path = top
+    for part in parts:
+        path = os.path.join(path, part)
+        if os.path.islink(path):
+            return False
+    return os.path.realpath(path) == os.path.normpath(path)
+
+
 def reset():
     """Android's data back to a first start; the images stay.
 
     The user's folders are bound into data/media while Android runs (0024):
     stop it first and refuse while anything is still mounted below the data
-    folder, and never cross into another file system."""
+    folder, never cross into another file system, and refuse a data folder
+    reached through a symlink anywhere below the home (the deletion runs as
+    root: Android's files belong to its own uids). The launchers are removed
+    as the caller."""
     user = caller()
-    data = os.path.join(user.pw_dir, ".local/share/waydroid/data")
+    parts = [".local", "share", "waydroid", "data"]
+    data = os.path.join(user.pw_dir, *parts)
     run([WAYDROID, "container", "stop"], timeout=120)
     if container_running():
         print("Android is still running; stop it first", file=sys.stderr)
         return 3
-    if os.path.islink(data):
-        print(data + " is a link; not touching it", file=sys.stderr)
-        return 3
-    if not os.path.isdir(data):
+    if not os.path.lexists(data):
         print("nothing to reset")
         return 0
+    if not no_links_below(user.pw_dir, parts) or not os.path.isdir(data):
+        print(data + " is reached through a link or is not a folder; not touching it", file=sys.stderr)
+        return 3
     busy = mounts_under(data)
     if busy:
         print("still mounted below the data folder, nothing deleted:\n  " + "\n  ".join(busy),
@@ -149,41 +206,64 @@ def reset():
     sys.stdout.write(out)
     if code != 0:
         return code
-    apps = os.path.join(user.pw_dir, ".local/share/applications")
-    if os.path.isdir(apps):
-        for name in os.listdir(apps):
-            if name.startswith("waydroid.") and name.endswith(".desktop"):
-                os.unlink(os.path.join(apps, name))
+
+    def remove_launchers():
+        try:
+            fd = open_dirs(user.pw_dir, [".local", "share", "applications"])
+        except FileNotFoundError:
+            return 0
+        except OSError as e:  # a symlink on the way (ELOOP, ENOTDIR): leave them
+            print("launchers left in place ({}); the next start rewrites them".format(e.strerror),
+                  file=sys.stderr)
+            return 0
+        try:
+            for name in os.listdir(fd):
+                if name.startswith("waydroid.") and name.endswith(".desktop"):
+                    st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    if stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode):
+                        os.unlink(name, dir_fd=fd)
+        finally:
+            os.close(fd)
+        return 0
+
+    code = as_caller(user, remove_launchers)
+    if code != 0:
+        return code
     print("Android reset; it starts as new next time")
     return 0
 
 
 def export_logs():
-    user = caller()
-    docs = os.path.join(user.pw_dir, "Documents")
-    if not os.path.isdir(docs):
-        os.makedirs(docs, mode=0o755)
-        os.chown(docs, user.pw_uid, user.pw_gid)
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    out_path = os.path.join(docs, "waydroid-log-{}.tar.gz".format(stamp))
+    """A .tar.gz of Waydroid's logs and settings in ~/Documents.
 
-    def add_bytes(tar, name, data):
-        info = tarfile.TarInfo(name)
+    Collected as root (the log, logcat and lxc config are root's), written
+    as the caller: ~/Documents must be a real folder of theirs (made if
+    missing), and the file is created new (O_EXCL|O_NOFOLLOW) through
+    directory fds, so no symlink can point the write anywhere else."""
+    user = caller()
+    stamp = os.environ.get("WAYDROID_MANAGER_STAMP") or datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    if not re.match(r"^[0-9-]+$", stamp):
+        raise Usage("bad stamp")
+    name = "waydroid-log-{}.tar.gz".format(stamp)
+
+    def add_bytes(tar, member, data):
+        info = tarfile.TarInfo(member)
         info.size = len(data)
         info.mtime = int(datetime.datetime.now().timestamp())
         tar.addfile(info, io.BytesIO(data))
 
-    def add_file(tar, path, name, tail=None):
+    def add_file(tar, path, member, tail=None):
         try:
             with open(path, "rb") as f:
                 if tail:
                     f.seek(0, os.SEEK_END)
                     f.seek(max(0, f.tell() - tail))
-                add_bytes(tar, name, f.read())
+                add_bytes(tar, member, f.read())
         except OSError as e:
-            add_bytes(tar, name + ".missing", str(e).encode())
+            add_bytes(tar, member + ".missing", str(e).encode())
 
-    with tarfile.open(out_path, "w:gz") as tar:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         add_bytes(tar, "status.txt", run([WAYDROID, "status"], timeout=30)[1].encode())
         add_bytes(tar, "packages.txt", run(["dpkg-query", "-W", "waydroid*"], timeout=30)[1].encode())
         add_file(tar, os.path.join(WORK, "waydroid.log"), "waydroid.log", tail=4 << 20)
@@ -194,10 +274,46 @@ def export_logs():
         if container_running():
             add_bytes(tar, "logcat.txt",
                       run([WAYDROID, "shell", "--", "logcat", "-d", "-b", "all"], timeout=120)[1].encode())
-    os.chown(out_path, user.pw_uid, user.pw_gid)
-    os.chmod(out_path, 0o644)
-    print(out_path)
-    return 0
+    data = buf.getvalue()
+
+    def write():
+        home = os.open(user.pw_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            try:
+                st = os.stat("Documents", dir_fd=home, follow_symlinks=False)
+            except FileNotFoundError:
+                os.mkdir("Documents", 0o755, dir_fd=home)
+                st = os.stat("Documents", dir_fd=home, follow_symlinks=False)
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+                print("~/Documents is not a real folder; not writing there", file=sys.stderr)
+                return 3
+            if st.st_uid != user.pw_uid:
+                print("~/Documents does not belong to {}; not writing there".format(user.pw_name),
+                      file=sys.stderr)
+                return 3
+            docs = os.open("Documents", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=home)
+        finally:
+            os.close(home)
+        try:
+            try:
+                fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644,
+                             dir_fd=docs)
+            except FileExistsError:
+                print("~/Documents/{} already exists; not overwriting it".format(name), file=sys.stderr)
+                return 3
+            try:
+                view = memoryview(data)
+                while view:
+                    view = view[os.write(fd, view):]
+                os.fchmod(fd, 0o644)
+            finally:
+                os.close(fd)
+        finally:
+            os.close(docs)
+        print(os.path.join(user.pw_dir, "Documents", name))
+        return 0
+
+    return as_caller(user, write)
 
 
 def main(argv):

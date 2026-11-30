@@ -67,7 +67,7 @@ class HelperTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def helper(self, *argv, container="RUNNING", uid=True):
+    def helper(self, *argv, container="RUNNING", uid=True, extra_env=None, pkexec_uid=None):
         env = dict(os.environ,
                    WAYDROID_MANAGER_WORK=self.work,
                    WAYDROID_MANAGER_WAYDROID=self.fake,
@@ -76,7 +76,8 @@ class HelperTest(unittest.TestCase):
                    FAKE_LOG=self.log, FAKE_STATE=self.state, FAKE_CONTAINER=container,
                    HOME=self.home)
         if uid:
-            env["PKEXEC_UID"] = str(os.getuid())
+            env["PKEXEC_UID"] = str(os.getuid() if pkexec_uid is None else pkexec_uid)
+        env.update(extra_env or {})
         # caller() reads the home from passwd: point the helper at ours.
         code = ("import pwd, runpy, sys\n"
                 "real = pwd.getpwuid\n"
@@ -204,6 +205,75 @@ class HelperTest(unittest.TestCase):
         for n in ("status.txt", "waydroid.log", "waydroid.cfg", "logcat.txt"):
             self.assertIn(n, names)
         self.assertEqual(os.stat(path).st_uid, os.getuid())
+
+
+    # export-logs: never through a symlink, never as root in the home
+    def outside(self):
+        d = os.path.join(self.tmp.name, "outside")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def test_export_refuses_a_symlinked_documents(self):
+        out = self.outside()
+        os.symlink(out, os.path.join(self.home, "Documents"))
+        code, o, err = self.helper("export-logs")
+        self.assertEqual(code, 3, err)
+        self.assertEqual(os.listdir(out), [])
+
+    def test_export_refuses_a_symlink_at_the_target_name(self):
+        out = self.outside()
+        target = os.path.join(out, "victim")
+        with open(target, "w") as f:
+            f.write("keep")
+        docs = os.path.join(self.home, "Documents")
+        os.makedirs(docs)
+        os.symlink(target, os.path.join(docs, "waydroid-log-20260101-000000.tar.gz"))
+        code, o, err = self.helper("export-logs", extra_env={"WAYDROID_MANAGER_STAMP": "20260101-000000"})
+        self.assertEqual(code, 3, err)
+        with open(target) as f:
+            self.assertEqual(f.read(), "keep")
+        # a dangling link is refused too (O_EXCL|O_NOFOLLOW), nothing created at its target
+        os.unlink(os.path.join(docs, "waydroid-log-20260101-000000.tar.gz"))
+        os.symlink(os.path.join(out, "new"), os.path.join(docs, "waydroid-log-20260101-000000.tar.gz"))
+        code, o, err = self.helper("export-logs", extra_env={"WAYDROID_MANAGER_STAMP": "20260101-000000"})
+        self.assertEqual(code, 3, err)
+        self.assertFalse(os.path.exists(os.path.join(out, "new")))
+
+    def test_export_refuses_someone_elses_documents(self):
+        os.makedirs(os.path.join(self.home, "Documents"))
+        other = 65534 if os.getuid() != 65534 else 65533
+        code, o, err = self.helper("export-logs", pkexec_uid=other)
+        self.assertEqual(code, 3, err)
+        self.assertEqual(os.listdir(os.path.join(self.home, "Documents")), [])
+
+    def test_export_makes_documents_when_missing(self):
+        code, o, err = self.helper("export-logs", extra_env={"WAYDROID_MANAGER_STAMP": "20260101-000001"})
+        self.assertEqual(code, 0, err)
+        path = os.path.join(self.home, "Documents", "waydroid-log-20260101-000001.tar.gz")
+        self.assertTrue(os.path.isfile(path) and not os.path.islink(path))
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o644)
+
+    # reset: no symlinked parent, launchers removed without following links
+    def test_reset_refuses_a_data_folder_behind_a_linked_parent(self):
+        wd = os.path.join(self.home, ".local/share/waydroid")
+        real = os.path.join(self.tmp.name, "elsewhere-waydroid")
+        os.rename(wd, real)
+        os.symlink(real, wd)
+        code, o, err = self.helper("reset", container="STOPPED")
+        self.assertEqual(code, 3, err)
+        self.assertTrue(os.path.isfile(os.path.join(real, "data/media/0/Download/f")))
+
+    def test_reset_does_not_follow_a_linked_applications_folder(self):
+        apps = os.path.join(self.home, ".local/share/applications")
+        out = self.outside()
+        for n in os.listdir(apps):
+            os.rename(os.path.join(apps, n), os.path.join(out, n))
+        os.rmdir(apps)
+        os.symlink(out, apps)
+        code, o, err = self.helper("reset", container="STOPPED")
+        self.assertEqual(code, 0, err)
+        self.assertFalse(os.path.exists(self.data))
+        self.assertEqual(sorted(os.listdir(out)), ["other.desktop", "waydroid.com.a.desktop", "waydroid.com.b.desktop"])
 
 
 if __name__ == "__main__":
