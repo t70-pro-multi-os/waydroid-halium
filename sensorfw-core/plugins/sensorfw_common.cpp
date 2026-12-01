@@ -45,7 +45,12 @@ waydroid::core::Sensorfw::Sensorfw(
     if (!load_plugin())
         throw std::runtime_error("Could not create sensorfw backend");
 
-    request_sensor();
+    /* sensorfw can load a sensor's plugin and still have no adaptor for it
+     * on this device (the T70 has no barometer: "no such sensor
+     * pressureadaptor"); requestSensor then returns no session, and a sensor
+     * offered to Android anyway could never start. */
+    if (!request_sensor())
+        throw std::runtime_error("sensorfw has no session for it (no such sensor on this device)");
 
     char *new_str;
     if (asprintf(&new_str,"%s/%s", dbus_sensorfw_path, plugin_string()) == -1)
@@ -155,9 +160,10 @@ bool waydroid::core::Sensorfw::load_plugin()
     return the_result;
 }
 
-void waydroid::core::Sensorfw::request_sensor()
+bool waydroid::core::Sensorfw::request_sensor()
 {
     int constexpr timeout_default = 5000;
+    g_autoptr(GError) err = NULL;
     auto const result =  g_dbus_connection_call_sync(
             dbus_connection,
             dbus_sensorfw_name,
@@ -169,12 +175,12 @@ void waydroid::core::Sensorfw::request_sensor()
             G_DBUS_CALL_FLAGS_NONE,
             timeout_default,
             NULL,
-            NULL);
+            &err);
 
     if (!result)
     {
-        GINFO("failed to call request_sensor");
-        return;
+        GINFO("failed to call request_sensor for %s: %s", plugin_string(), err ? err->message : "?");
+        return false;
     }
 
     gint32 the_result;
@@ -184,6 +190,7 @@ void waydroid::core::Sensorfw::request_sensor()
     m_sessionid = the_result;
 
     GINFO("Got new plugin for %s with pid %i and session %i", plugin_string(), m_pid, m_sessionid);
+    return m_sessionid >= 0;
 }
 
 bool waydroid::core::Sensorfw::release_sensor()
@@ -248,6 +255,7 @@ void waydroid::core::Sensorfw::start()
     g_source_attach(m_gsource.get(), g_main_context_get_thread_default());
 
     int constexpr timeout_default = 5000;
+    g_autoptr(GError) err = NULL;
     auto const result =  g_dbus_connection_call_sync(
             dbus_connection,
             dbus_sensorfw_name,
@@ -259,11 +267,11 @@ void waydroid::core::Sensorfw::start()
             G_DBUS_CALL_FLAGS_NONE,
             timeout_default,
             NULL,
-            NULL);
+            &err);
 
     if (!result)
     {
-        GINFO("failed to start SensorfwSensor");
+        GINFO("failed to start SensorfwSensor %s: %s", plugin_string(), err ? err->message : "?");
         stop();
         return;
     }
@@ -278,6 +286,7 @@ void waydroid::core::Sensorfw::stop()
         return;
 
     int constexpr timeout_default = 1000;
+    g_autoptr(GError) err = NULL;
     auto const result =  g_dbus_connection_call_sync(
             dbus_connection,
             dbus_sensorfw_name,
@@ -289,11 +298,11 @@ void waydroid::core::Sensorfw::stop()
             G_DBUS_CALL_FLAGS_NONE,
             timeout_default,
             NULL,
-            NULL);
+            &err);
 
     if (!result)
     {
-        GINFO("failed to stop SensorfwSensor");
+        GINFO("failed to stop SensorfwSensor %s: %s", plugin_string(), err ? err->message : "?");
     } else {
         g_variant_unref(result);
     }

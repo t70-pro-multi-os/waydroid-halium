@@ -1,3 +1,16 @@
+waydroid-sensors (0.2.0+t70pro2) xenial; urgency=medium
+
+  * No sensor for Android without a sensorfw session: sensorfw loads the
+    pressure plugin on the T70 but has no adaptor for it ("no such sensor
+    pressureadaptor"; the T70 has no barometer), so requestSensor gave
+    session -1 and Android was offered a pressure sensor that could never
+    start (the once-a-session "failed to start SensorfwSensor").
+  * Name the sensor and the D-Bus error when a start, stop or request fails.
+  * Sensors sensorfw lacks (humidity, temperature, and now pressure) are
+    logged once when the daemon starts, not on every getSensorsList.
+
+ -- lexia lim <limlexia@gmail.com>  Tue, 01 Dec 2026 19:14:03 +0900
+
 waydroid-sensors (0.2.0+t70pro1) xenial; urgency=medium
 
   * Upstream master 88c3536, above the UBports 26.04 build (May 2026,

@@ -245,10 +245,10 @@ std::vector<sensor_t> Sensors::getSensorsList() {
     int sensors_count = 0;
     
     for (int id = 0; id < MAX_NUM_SENSORS; id++) {
-        if(!mSensorDevice->mSensorFWDevice->IsSensorAvailable(id)) {
-            GERR("Sensor %s Not found!", waydroid::_SensorIdToName(id));
+        // Missing ones were logged once when SensorFW was created; Android
+        // asks for the list more than once, so do not log them again here.
+        if(!mSensorDevice->mSensorFWDevice->IsSensorAvailable(id))
             continue;
-        }
         sensor_t sensor_info;
         sensor_info.handle = id;
         switch (id)

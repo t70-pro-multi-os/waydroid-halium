@@ -77,7 +77,7 @@ protected:
     std::shared_ptr<SocketReader> m_socket;
 
 private:
-    void request_sensor();
+    bool request_sensor();
     void apply_data_rate();
     bool release_sensor();
     bool load_plugin();
@@ -91,7 +91,7 @@ private:
     PluginType m_plugin;
     std::unique_ptr<char, decltype(&free)> m_pluginPath;
     pid_t m_pid;
-    int m_sessionid;
+    int m_sessionid{-1};
     double m_rate_hz = 0;
     std::unique_ptr<GSource, decltype(&g_source_unref)> m_gsource;
 };
