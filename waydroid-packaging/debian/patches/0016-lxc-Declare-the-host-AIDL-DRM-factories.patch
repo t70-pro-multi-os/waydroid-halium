@@ -1,0 +1,77 @@
+Description: Declare the host AIDL DRM factories (Widevine)
+ MediaDrm finds DRM HALs through the instances the container VINTF declares
+ (AServiceManager_getDeclaredInstances), and the dual-driver libbinder sends
+ the names hostaidls.conf lists to the host servicemanager. The container
+ only declared its own ClearKey, so apps found no Widevine at all.
+ .
+ Declare every host AIDL IDrmFactory instance except ClearKey in the
+ generated fragment. Widevine comes in a vendor APEX on current vendors, so
+ its declaration is not under /vendor/etc/vintf: also take the instances the
+ host servicemanager has registered. The image routes
+ android.hardware.drm.IDrmFactory/widevine to the host (hostaidls.conf).
+ The keys stay in the host TEE; buffers pass as file descriptors.
+Author: lexia lim <limlexia@gmail.com>
+Forwarded: no
+Last-Update: 2026-11-30
+---
+--- a/tools/helpers/lxc.py
++++ b/tools/helpers/lxc.py
+@@ -192,8 +192,57 @@
+     logging.info("Host AIDL Codec2 stores detected: " + ", ".join(instances))
+     return True
+ 
++def find_host_drm_factories():
++    """List the host's AIDL DRM factory instances, except "clearkey".
++
++    Widevine comes in a vendor APEX on current vendors, so its VINTF
++    declaration is not under /vendor/etc/vintf: ask the host servicemanager
++    as well. The container keeps its own ClearKey.
++    """
++    prefix = "android.hardware.drm.IDrmFactory/"
++    instances = []
++    for hal in host_vintf_hals():
++        if hal.get("format") != "aidl":
++            continue
++        if hal.findtext("name", "").strip() != "android.hardware.drm":
++            continue
++        names = [(f.text or "").strip().partition("/")[2] for f in hal.findall("fqname")]
++        names += [(i.text or "").strip() for i in hal.iterfind("interface/instance")]
++        instances += [n for n in names if n]
++
++    try:
++        sm = gbinder.ServiceManager("/dev/binder")
++        instances += [n[len(prefix):] for n in sm.list_sync() if n.startswith(prefix)]
++    except Exception:
++        pass
++
++    found = []
++    for name in instances:
++        if name and name != "clearkey" and name not in found:
++            found.append(name)
++    return found
++
++def add_host_drm(manifest):
++    """Declare the host AIDL DRM factories (Widevine), if it has any.
++
++    MediaDrm only asks for the factories the container's VINTF declares;
++    the image routes them to the host (hostaidls.conf). The keys stay in
++    the host's TEE, and buffers pass as file descriptors over binder.
++    """
++    instances = find_host_drm_factories()
++    if not instances:
++        return False
++
++    hal = ElementTree.SubElement(manifest, "hal", {"format": "aidl"})
++    ElementTree.SubElement(hal, "name").text = "android.hardware.drm"
++    for name in instances:
++        ElementTree.SubElement(hal, "fqname").text = "IDrmFactory/" + name
++
++    logging.info("Host AIDL DRM factories detected: " + ", ".join(instances))
++    return True
++
+ # Each one appends the HALs it found on the host to the fragment.
+-host_hal_providers = [add_host_gralloc5, add_host_camera, add_host_codec2]
++host_hal_providers = [add_host_gralloc5, add_host_camera, add_host_codec2, add_host_drm]
+ 
+ def generate_host_manifest(args):
+     """Write a VINTF fragment declaring the host HALs the container may use.

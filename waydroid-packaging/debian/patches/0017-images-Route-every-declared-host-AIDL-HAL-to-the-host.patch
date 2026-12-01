@@ -1,0 +1,93 @@
+Description: Route every declared host AIDL HAL to the host
+ The generated VINTF fragment comes from the host, the allowlist that sends
+ a service name to the host servicemanager (/system/etc/hostaidls.conf)
+ from the image. A host HAL that is declared but not allowlisted is looked
+ up in the container's own servicemanager, where it never appears, and its
+ clients wait forever: MediaDrm for Widevine on an image without the
+ Widevine entry, Codec2 for a host store not named "default...".
+ .
+ When the image is mounted, bind a copy of its allowlist with the missing
+ names over it, before the container starts.
+Author: lexia lim <limlexia@gmail.com>
+Forwarded: no
+Last-Update: 2026-11-30
+---
+--- a/tools/helpers/images.py
++++ b/tools/helpers/images.py
+@@ -8,6 +8,7 @@
+ import os
+ import tools.config
+ from contextlib import suppress
++from xml.etree import ElementTree
+ from tools import helpers
+ from shutil import which
+ 
+@@ -159,6 +160,58 @@
+             f.write(prop + "\n")
+     os.chmod(full_props_path, 0o644)
+ 
++def host_aidl_matches(entry, name):
++    """True if a hostaidls.conf entry covers the service name, as libbinder
++    reads it: the name itself, the name followed by "/...", or a prefix
++    ending in "*"."""
++    if entry.endswith("*"):
++        return name.startswith(entry[:-1])
++    return name == entry or (name.startswith(entry + "/"))
++
++def route_declared_host_aidls(args, cfg):
++    """Make the image route to the host every AIDL HAL the fragment declares.
++
++    The fragment (lxc.generate_host_manifest) comes from the host, the
++    allowlist (/system/etc/hostaidls.conf) from the image. A host HAL that is
++    declared but not on the allowlist is looked up in the container's own
++    servicemanager, where it never appears, and its clients wait forever.
++    Bind a copy of the image's allowlist with the missing names over it.
++    """
++    fragment = tools.config.defaults["lxc"] + "/waydroid/manifest_host.xml"
++    conf = tools.config.defaults["rootfs"] + "/system/etc/hostaidls.conf"
++    if cfg["waydroid"]["vendor_type"] == "MAINLINE" or not os.path.isfile(fragment) or not os.path.isfile(conf):
++        return
++    try:
++        root = ElementTree.parse(fragment).getroot()
++    except (OSError, ElementTree.ParseError):
++        return
++
++    names = []
++    for hal in root.findall("hal"):
++        if hal.get("format") != "aidl":
++            continue
++        package = hal.findtext("name", "").strip()
++        for fqname in hal.findall("fqname"):
++            fqname = (fqname.text or "").strip()
++            if package and fqname:
++                names.append(package + "." + fqname)
++
++    with open(conf) as f:
++        text = f.read()
++    entries = [line.split("#", 1)[0].strip() for line in text.splitlines()]
++    entries = [e for e in entries if e]
++    missing = [n for n in names if not any(host_aidl_matches(e, n) for e in entries)]
++    if not missing:
++        return
++
++    path = args.work + "/hostaidls.conf"
++    with open(path, "w") as f:
++        f.write(text.rstrip("\n") + "\n\n# Host HALs Waydroid declares that the image did not list\n")
++        f.writelines(n + "\n" for n in missing)
++    os.chmod(path, 0o644)
++    helpers.mount.bind_file(args, path, conf)
++    logging.info("Routing to the host as well: " + ", ".join(missing))
++
+ def mount_rootfs(args, images_dir, session):
+     cfg = tools.config.load(args)
+     helpers.mount.mount(args, images_dir + "/system.img",
+@@ -175,6 +228,9 @@
+             tools.config.save(args, cfg)
+             logging.warning("Mounting overlays failed. The feature has been disabled.")
+ 
++    # Before the container starts: its libbinder reads the allowlist once
++    route_declared_host_aidls(args, cfg)
++
+     helpers.mount.mount(args, images_dir + "/vendor.img",
+                            tools.config.defaults["rootfs"] + "/vendor")
+     if cfg["waydroid"]["mount_overlays"] == "True":

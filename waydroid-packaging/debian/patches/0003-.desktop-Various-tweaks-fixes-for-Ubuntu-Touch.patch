@@ -1,0 +1,85 @@
+From c946930389333d405b637480c760a362fb659304 Mon Sep 17 00:00:00 2001
+From: Jami Kettunen <jami.kettunen@protonmail.com>
+Date: Tue, 7 Feb 2023 04:25:37 +0200
+Subject: [PATCH 3/5] *.desktop: Various tweaks/fixes for Ubuntu Touch
+
+- Waydroid.desktop: Hide by default until initialized
+  Later we want to patch the first-launch to bring the user to System
+  Settings where "waydroid init", hiding the icon etc functionality will
+  be integrated as a plugin.
+- Waydroid.desktop: Hardcode absolute icon path
+  For some reason Lomiri can't find it even after rebooting despite suru
+  inheriting from hicolor icon theme:
+  $ grep Inherits /usr/share/icons/suru/index.theme
+  Inherits=Humanity,ubuntu-mobile,hicolor,gnome
+- *.desktop: Limit orientation to portait on Lomiri
+  Trying to rotate the whole Waydroid window doesn't work and just
+- waydroid.*.desktop: Hide semi-broken per-app launchers by default for
+  now
+---
+ data/Waydroid.desktop          | 1 +
+ tools/actions/initializer.py   | 7 +++++++
+ tools/services/user_manager.py | 8 +++++++-
+ 3 files changed, 15 insertions(+), 1 deletion(-)
+
+--- a/data/Waydroid.desktop
++++ b/data/Waydroid.desktop
+@@ -8,6 +8,7 @@
+ Categories=X-WayDroid-App;Utility;
+ Actions=stop;initialize;
+ X-Purism-FormFactor=Workstation;Mobile;
++NoDisplay=true
+ 
+ [Desktop Action stop]
+ Name=Stop Waydroid
+--- a/tools/actions/initializer.py
++++ b/tools/actions/initializer.py
+@@ -3,6 +3,7 @@
+ import logging
+ import os
+ from tools import helpers
++from tools.services.user_manager import makeWaydroidDesktopFile
+ import tools.config
+ import stat
+ import sys
+@@ -173,6 +174,12 @@
+             logging.debug(e)
+             logging.error("Failed to restart container. Please do so manually.")
+ 
++    # Ubuntu Touch: we want to create Waydroid desktop icon at the time of
++    # initialization. But since 'waydroid init' runs as root, we need to
++    # hardcode 'apps_dir' path.
++    apps_dir = "/home/phablet/.local/share/applications"
++    makeWaydroidDesktopFile(apps_dir, False)
++
+ class DbusInitializer(dbus.service.Object):
+     def __init__(self, looper, bus, object_path, args):
+         self.args = args
+--- a/tools/services/user_manager.py
++++ b/tools/services/user_manager.py
+@@ -30,10 +30,14 @@
+ Exec=waydroid show-full-ui
+ Categories=X-WayDroid-App;
+ X-Purism-FormFactor=Workstation;Mobile;
+-Icon=waydroid
++X-Lomiri-Supported-Orientations=portrait;
++Icon=/usr/share/icons/hicolor/512x512/apps/waydroid.png
+ NoDisplay={str(hide).lower()}
+ """)
+ 
++    os.chown(desktop_file_path, 32011, 32011) # phablet user on Ubuntu Touch
++    os.chmod(desktop_file_path, 0o644)
++
+ def start(args, session, unlocked_cb=None):
+ 
+     apps_dir = Path(session["xdg_data_home"]) / "applications"
+@@ -141,6 +145,9 @@
+         desktop_file.set_string("Desktop Entry", "Icon", str(waydroid_data_icons_dir / f"{packageName}.png"))
+         glib_key_file_prepend_string_list(desktop_file, "Desktop Entry", "Categories", ["X-WayDroid-App"])
+         desktop_file.set_string_list("Desktop Entry", "X-Purism-FormFactor", ["Workstation", "Mobile"])
++        desktop_file.set_string("Desktop Entry", "X-Lomiri-Supported-Orientations", "portrait")
++        # Hide semi-broken per-app launchers by default for now
++        desktop_file.set_boolean("Desktop Entry", "NoDisplay", True)
+         glib_key_file_prepend_string_list(desktop_file, "Desktop Entry", "Actions", ["app-settings"])
+         if packageName in system_apps and not glib_key_file_has_value(desktop_file, "Desktop Entry", "NoDisplay"):
+             desktop_file.set_boolean("Desktop Entry", "NoDisplay", True)

@@ -1,0 +1,46 @@
+From e85e3743a67c192008c82f6dbfac958b78063cb5 Mon Sep 17 00:00:00 2001
+From: TheKit <thekit@disroot.org>
+Date: Thu, 23 Jul 2026 23:16:30 +0300
+Subject: [PATCH] lxc: Mount writable tmpfs at /metadata for aconfig storage
+
+Android 16 reads manifest android:featureFlag values from aconfig
+storage under /metadata/aconfig, populated by aconfigd at boot.
+
+In Waydroid /metadata is on the read-only system image, so aconfigd
+cannot create it. Flag reads then default to disabled, dropping all
+featureFlag-gated manifest elements. One is the RANGING permission,
+whose app op is still mapped in framework.jar, so AppOpsService trips
+on the missing permission and system_server crash-loops on boot.
+
+Mount a tmpfs at /metadata so aconfigd can populate the storage.
+
+The rootfs (system.img + its overlay, upperdir included) is mounted
+read-only by the time lxc-start runs, so on system images that don't
+already ship an empty /metadata directory, LXC's own attempt to
+create the mountpoint hits "Read-only file system" and aborts the
+whole container instead of just this one mount - "waydroid session
+start" fails outright with no Android running at all.
+
+Mark the mount entry optional so a missing/uncreatable /metadata
+degrades to the pre-patch behavior (flags default off) instead of
+crash-looping the container.
+---
+ tools/helpers/lxc.py | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/tools/helpers/lxc.py b/tools/helpers/lxc.py
+index d3f6c24..9b4d06d 100644
+--- a/tools/helpers/lxc.py
++++ b/tools/helpers/lxc.py
+@@ -121,6 +121,9 @@ def generate_nodes_lxc_config(args):
+     make_entry("tmpfs", "var", "tmpfs", "nodev 0 0", False)
+     make_entry("tmpfs", "run", "tmpfs", "nodev 0 0", False)
+
++    # Writable /metadata for aconfig storage
++    make_entry("tmpfs", "metadata", "tmpfs", "nodev,nosuid,mode=0771,optional 0 0", False)
++
+     # NFC config
+     make_entry("/system/etc/libnfc-nci.conf", options="bind,optional 0 0")
+
+--
+2.53.0

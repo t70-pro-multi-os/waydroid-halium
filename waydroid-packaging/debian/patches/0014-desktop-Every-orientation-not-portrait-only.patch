@@ -1,0 +1,38 @@
+Description: Waydroid launchers support every orientation, not portrait only
+ UBports writes X-Lomiri-Supported-Orientations=portrait into Waydroid.desktop
+ and the per-app launchers (0002), for phones. On a tablet in landscape Lomiri
+ puts portrait-only apps into its phone-sized side stage, so Waydroid showed
+ as a phone-sized window unless the shell was in desktop mode. Without the key
+ Lomiri allows every orientation and puts Waydroid on the main stage; Android
+ follows the window size, and 0013 turns its camera and sensors with the
+ shell. Per-app launchers written by older versions lose the key too.
+Author: lexia lim <limlexia@gmail.com>
+Forwarded: no
+Last-Update: 2026-11-29
+---
+Index: up/tools/services/user_manager.py
+===================================================================
+--- up.orig/tools/services/user_manager.py
++++ up/tools/services/user_manager.py
+@@ -30,7 +30,6 @@ Name=Waydroid
+ Exec=waydroid show-full-ui
+ Categories=X-WayDroid-App;
+ X-Purism-FormFactor=Workstation;Mobile;
+-X-Lomiri-Supported-Orientations=portrait;
+ Icon=/usr/share/icons/hicolor/512x512/apps/waydroid.png
+ NoDisplay={str(hide).lower()}
+ """)
+@@ -145,7 +144,12 @@ def start(args, session, unlocked_cb=Non
+         desktop_file.set_string("Desktop Entry", "Icon", str(waydroid_data_icons_dir / f"{packageName}.png"))
+         glib_key_file_prepend_string_list(desktop_file, "Desktop Entry", "Categories", ["X-WayDroid-App"])
+         desktop_file.set_string_list("Desktop Entry", "X-Purism-FormFactor", ["Workstation", "Mobile"])
+-        desktop_file.set_string("Desktop Entry", "X-Lomiri-Supported-Orientations", "portrait")
++        # Every orientation (no X-Lomiri-Supported-Orientations): portrait
++        # only sent Waydroid to Lomiri's phone-sized side stage on tablets in
++        # landscape. The session turns Android's camera and sensors with the
++        # shell (0013). Drop the key that older versions wrote.
++        with suppress(GLib.GError):
++            desktop_file.remove_key("Desktop Entry", "X-Lomiri-Supported-Orientations")
+         # Hide semi-broken per-app launchers by default for now
+         desktop_file.set_boolean("Desktop Entry", "NoDisplay", True)
+         glib_key_file_prepend_string_list(desktop_file, "Desktop Entry", "Actions", ["app-settings"])

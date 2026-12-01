@@ -1,0 +1,28 @@
+Description: ffmpeg video decoders after the host's hardware ones
+ Waydroid's image gives its ffmpeg Codec2 store rank 0 (first), for hosts
+ without hardware decoders. When the host's hardware Codec2 stores are in
+ use (0015), Android would then pick ffmpeg's CPU video decoders over the
+ host's hardware ones (c2.mtk.avc/hevc/vp9 on the Teclast T70). Rank the
+ ffmpeg video decoders last there, so they decode only what the hardware
+ cannot (AV1, VC-1, WMV, ...). The audio decoders keep their rank.
+Author: lexia lim <limlexia@gmail.com>
+Forwarded: no
+Last-Update: 2026-11-30
+---
+Index: src/tools/helpers/lxc.py
+===================================================================
+--- src.orig/tools/helpers/lxc.py
++++ src/tools/helpers/lxc.py
+@@ -568,6 +568,12 @@ def make_base_props(args):
+     # Codec2Client looks only at HIDL stores unless told otherwise
+     if args.vendor_type != "MAINLINE" and find_host_codec2_stores():
+         props.append("media.c2.hal.selection=aidl")
++        # The image ranks the container's ffmpeg store first (rank 0), for
++        # hosts without hardware decoders. Its video decoders decode on the
++        # CPU: with the host's hardware stores they come last, for the
++        # formats the hardware does not decode. Its audio decoders keep
++        # their rank.
++        props.append("debug.ffmpeg-codec2.rank.video=65536")
+ 
+     ext_library = tools.helpers.props.host_get(args, "ro.vendor.extension_library")
+     if ext_library != "":

@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Settings > Android: the device's administrator (local, active, in sudo)
+// changes Android's settings without a password, as Settings > Developer
+// options and Tailscale do. Clearing an app's data and resetting Android
+// (id.waydro.manager.clear-app, .reset) still ask for the password.
+polkit.addRule(function(action, subject) {
+	if (action.id == "id.waydro.manager.manage" &&
+	    subject.local &&
+	    subject.active &&
+	    (subject.isInGroup("sudo") || subject.isInGroup("wheel"))) {
+		return polkit.Result.YES;
+	}
+});
