@@ -1,7 +1,0 @@
-[Unit]
-Description=Waydroid: hand the Bluetooth controller to Android when the user allows it
-Documentation=file:/usr/bin/waydroid-bluetooth
-Requires=waydroid-bt-broker.socket
-
-[Service]
-ExecStart=/usr/libexec/waydroid-bt-broker

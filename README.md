@@ -8,5 +8,3 @@ its directory. Upstream changes come in with
 | Directory | From |
 |---|---|
 | `waydroid-bt-proxy/` | t70-pro-multi-os/waydroid-bt-proxy (archived) |
-| `waydroid-packaging/` | t70-pro-multi-os/waydroid-packaging (archived) |
-| `waydroid-sensors/` | t70-pro-multi-os/waydroid-sensors (archived) |

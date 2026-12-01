@@ -1,5 +1,0 @@
-# Waydroid: Android's system_server opens USB devices for apps through
-# UsbManager as the usb group (AID_USB, 1018). Give that group access to
-# each USB device node; hubs are left out (Android ignores them). An app
-# still needs the user's permission in Android's dialog for each device.
-ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{bDeviceClass}!="09", RUN+="/usr/bin/setfacl -m g:1018:rw $env{DEVNAME}"

@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Waydroid: Android's MIDI service and USB MIDI devices. Android's USB
-     manager opens a USB MIDI device's ALSA raw MIDI port
-     (/dev/snd/midiC<card>D<n>) only when the system declares this feature;
-     the T70's stock Android declares it too. -->
-<permissions>
-    <feature name="android.software.midi" />
-</permissions>
