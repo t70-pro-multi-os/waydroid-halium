@@ -12,18 +12,30 @@ When Android asks to connect to one, its controller holds the connection
 until the real device is connected in BlueZ and its services are resolved
 (the proxy's database is then built), and lets it complete on the proxy's
 next advertisement.
+
+Pairing has two halves. Android pairs with the proxy, without input or
+output (just works); before the proxy accepts, the host pairs with the real
+device (org.bluez.Device1.Pair), and whatever that asks of the user (a
+passkey, a confirmation) the host's own Bluetooth agent asks. The keys
+Android gets are the proxy's, kept in the session's key file so that a bond
+outlives the proxy. A real device that wants an encrypted link for an
+attribute makes BlueZ say "Not paired"; Android gets the ATT error that
+makes it pair, and the read or write then goes through.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import TYPE_CHECKING
 
-from bumble import gatt, hci
+from bumble import att, gatt, hci
 from bumble.controller import Controller
 from bumble.core import AdvertisingData, UUID
 from bumble.device import Connection, Device
 from bumble.host import Host
+from bumble.keys import JsonKeyStore
+from bumble.pairing import PairingConfig, PairingDelegate
 from bumble.transport.common import AsyncPipeSink
 
 from .bluez import DEVICE, GATT_CHARACTERISTIC, GATT_DESCRIPTOR, BlueZ, BlueZError
@@ -46,6 +58,45 @@ _PROPERTY_FLAGS = {
 }
 _CCCD = UUID.from_16_bits(0x2902)
 _CONNECT_TIMEOUT = 20.0
+# Android's SMP gives up 30 s after its pairing request
+_PAIR_TIMEOUT = 25.0
+
+
+def att_error(error: BlueZError, writing: bool) -> att.ATT_Error:
+    """BlueZ's D-Bus error for a GATT operation as the ATT error it stands
+    for (the reverse of create_gatt_dbus_error in BlueZ's gatt-client.c)."""
+    text = error.text.lower()
+    code = att.ErrorCode.UNLIKELY_ERROR
+    if error.name == "org.bluez.Error.NotPermitted":
+        if "not paired" in text:
+            code = att.ErrorCode.INSUFFICIENT_AUTHENTICATION
+        elif writing:
+            code = att.ErrorCode.WRITE_NOT_PERMITTED
+        else:
+            code = att.ErrorCode.READ_NOT_PERMITTED
+    elif error.name == "org.bluez.Error.NotAuthorized":
+        code = att.ErrorCode.INSUFFICIENT_AUTHORIZATION
+    elif error.name == "org.bluez.Error.NotSupported":
+        code = att.ErrorCode.REQUEST_NOT_SUPPORTED
+    elif error.name == "org.bluez.Error.InvalidArguments":
+        code = att.ErrorCode.INVALID_OFFSET if "offset" in text else att.ErrorCode.INVALID_ATTRIBUTE_LENGTH
+    elif error.name == "org.bluez.Error.Failed":
+        number = re.search(r"att error: 0x([0-9a-f]{2})", text)
+        if number:
+            code = att.ErrorCode(int(number.group(1), 16))
+    return att.ATT_Error(code, message=str(error))
+
+
+class JustWorks(PairingDelegate):
+    """Android's pairing with a proxy: no input, no output, and accepted
+    once the host has paired with the real device."""
+
+    def __init__(self, proxy: Proxy) -> None:
+        super().__init__(PairingDelegate.NO_OUTPUT_NO_INPUT)
+        self.proxy = proxy
+
+    async def accept(self) -> bool:
+        return await self.proxy.pair_real_device()
 
 
 _BASE = "-0000-1000-8000-00805f9b34fb"
@@ -147,6 +198,11 @@ class Proxy:
         self.characteristics: dict[str, gatt.Characteristic] = {}   # BlueZ path -> proxy characteristic
         self.notifying: set[str] = set()
         self.connections: list[Connection] = []
+        if session.keys_file:
+            # Android's keys for this proxy, under the real device's address
+            self.device.keystore = JsonKeyStore(str(self.address), session.keys_file)
+        self.device.pairing_config_factory = lambda _connection: PairingConfig(
+            sc=True, mitm=False, bonding=True, delegate=JustWorks(self))
         self.device.on("connection", self._on_connection)
         self.device.on("characteristic_subscription", self._on_subscription)
         self.advertised: tuple[bytes, bytes] | None = None
@@ -237,19 +293,54 @@ class Proxy:
 
     def _reader(self, path: str, iface: str):
         async def read(_connection: Connection) -> bytes:
-            return await self.bluez.read_value(path, iface)
+            try:
+                return await self.bluez.read_value(path, iface)
+            except BlueZError as error:
+                raise att_error(error, False) from error
         return read
 
     def _writer(self, path: str, iface: str, write_type: str | None):
         async def write(_connection: Connection, value: bytes) -> None:
-            await self.bluez.write_value(path, iface, value, write_type)
+            try:
+                await self.bluez.write_value(path, iface, value, write_type)
+            except BlueZError as error:
+                raise att_error(error, True) from error
         return write
+
+    # Pairing: the real device with the host first -----------------------------
+
+    async def pair_real_device(self) -> bool:
+        """Android asks to pair with the proxy. True once the real device is
+        paired with the host (it was already, or BlueZ did it now)."""
+        if self.bluez.props(self.path, DEVICE).get("Paired"):
+            return True
+        log.info("%s: pairing in BlueZ for Android", self.address)
+        try:
+            await asyncio.wait_for(self.bluez.pair(self.path), _PAIR_TIMEOUT)
+        except asyncio.TimeoutError:
+            # BlueZ goes on (the user may still be answering the host's
+            # question); Android's next attempt finds the device paired.
+            log.warning("%s: the host's pairing takes longer than Android waits", self.address)
+            return False
+        except BlueZError as error:
+            if error.name == "org.bluez.Error.AlreadyExists":
+                return True
+            log.warning("%s: the host could not pair: %s", self.address, error)
+            return False
+        return True
 
     # Android's side of the link ------------------------------------------------
 
     def _on_connection(self, connection: Connection) -> None:
         self.connections.append(connection)
         connection.on("disconnection", lambda _reason: asyncio.create_task(self._on_disconnection(connection)))
+        connection.on("pairing_failure", lambda _reason: self._forget_pairing(connection))
+
+    def _forget_pairing(self, connection: Connection) -> None:
+        """Bumble keeps a failed pairing session for the connection, and gives
+        it Android's next pairing request, which then goes unanswered. Android
+        does try again on the same link (once the host has paired, for one)."""
+        self.device.smp_manager.sessions.pop(connection.handle, None)
 
     async def _on_disconnection(self, connection: Connection) -> None:
         if connection in self.connections:

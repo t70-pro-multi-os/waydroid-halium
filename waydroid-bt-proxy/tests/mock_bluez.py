@@ -2,12 +2,20 @@
 """A small org.bluez for tests: one adapter and LE devices with a GATT
 database, on whatever bus it is given. Enough of BlueZ's D-Bus API for
 btproxy: ObjectManager, Adapter1 discovery, Device1 Connect/Disconnect/Pair,
-GattService1/GattCharacteristic1/GattDescriptor1 read, write and notify."""
+GattService1/GattCharacteristic1/GattDescriptor1 read, write and notify.
+
+Pairing: Pair() pairs at once, or fails with MockBlueZ.pair_errors[path], or
+takes MockBlueZ.pair_delays[path] seconds. A characteristic with an
+"encrypt-read" or "encrypt-write" flag answers "Not paired" until its device
+is paired, the way BlueZ reports the real device's insufficient
+authentication. MockBlueZ.errors[uuid] makes ReadValue and WriteValue of
+that characteristic fail with the given (name, text)."""
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
-from dbus_fast import Variant
+from dbus_fast import DBusError, Variant
 from dbus_fast.service import PropertyAccess, ServiceInterface, dbus_property, method, signal
 
 
@@ -154,8 +162,14 @@ class Device(Obj):
         self.set(ServicesResolved=("b", False), Connected=("b", False))
 
     @method()
-    def Pair(self):
+    async def Pair(self):
         self.bluez.calls.append(("Pair", self.path))
+        if self.p["Paired"][1]:
+            raise DBusError("org.bluez.Error.AlreadyExists", "Already Exists")
+        if self.path in self.bluez.pair_delays:
+            await asyncio.sleep(self.bluez.pair_delays[self.path])
+        if self.path in self.bluez.pair_errors:
+            raise DBusError(*self.bluez.pair_errors[self.path])
         self.set(Paired=("b", True))
 
 
@@ -202,15 +216,26 @@ class Characteristic(Obj):
     def Handle(self) -> "q":
         return self.p["Handle"][1]
 
+    def _refuse(self, flag: str) -> None:
+        uuid = self.p["UUID"][1]
+        if uuid in self.bluez.errors:
+            raise DBusError(*self.bluez.errors[uuid])
+        if flag in self.p["Flags"][1]:
+            device = self.bluez.devices[self.path.rsplit("/", 2)[0]]
+            if not device.p["Paired"][1]:
+                raise DBusError("org.bluez.Error.NotPermitted", "Not paired")
+
     @method()
     def ReadValue(self, options: "a{sv}") -> "ay":
         self.bluez.calls.append(("ReadValue", self.path))
+        self._refuse("encrypt-read")
         return self.p["Value"][1]
 
     @method()
     def WriteValue(self, value: "ay", options: "a{sv}"):
         kind = options["type"].value if "type" in options else None
         self.bluez.calls.append(("WriteValue", self.path, bytes(value), kind))
+        self._refuse("encrypt-write")
         self.p["Value"] = ("ay", bytes(value))
 
     @method()
@@ -265,6 +290,9 @@ class MockBlueZ:
         self.devices: dict[str, Device] = {}
         self.gatt: dict[str, list] = {}
         self.characteristics: dict[str, Characteristic] = {}
+        self.pair_errors: dict[str, tuple[str, str]] = {}    # device path -> D-Bus error of Pair()
+        self.pair_delays: dict[str, float] = {}              # device path -> seconds Pair() takes
+        self.errors: dict[str, tuple[str, str]] = {}         # characteristic UUID -> D-Bus error
 
     def _export(self, obj: Obj) -> None:
         self.bus.export(obj.path, obj)

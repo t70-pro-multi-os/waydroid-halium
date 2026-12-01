@@ -67,9 +67,11 @@ class AndroidController(Controller):
 
 
 class Session:
-    def __init__(self, bluez: BlueZ, adapter: str | None = None) -> None:
+    def __init__(self, bluez: BlueZ, adapter: str | None = None, keys_file: str | None = None) -> None:
         self.bluez = bluez
         self.adapter = adapter
+        # Where the proxies keep the keys of Android's bonds with them; none: until the session ends
+        self.keys_file = keys_file
         self.link = LocalLink()
         self.proxies: dict[str, Proxy] = {}          # BlueZ device path -> proxy
         self.controller: AndroidController | None = None

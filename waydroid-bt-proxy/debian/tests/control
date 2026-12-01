@@ -1,0 +1,3 @@
+Tests: le pairing
+Depends: waydroid-bt-proxy, dbus-daemon
+Restrictions: allow-stderr

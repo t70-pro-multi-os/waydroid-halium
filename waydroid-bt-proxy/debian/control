@@ -1,0 +1,37 @@
+Source: waydroid-bt-proxy
+Section: net
+Priority: optional
+Maintainer: lexia lim <limlexia@gmail.com>
+Build-Depends: debhelper-compat (= 13),
+               dh-python,
+               python3 (>= 3.11),
+               dbus-daemon <!nocheck>,
+               python3-cryptography <!nocheck>,
+               python3-dbus-fast <!nocheck>,
+               python3-pyee <!nocheck>
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Homepage: https://github.com/t70-pro-multi-os/waydroid-halium
+
+Package: waydroid-bt-proxy
+Architecture: all
+Depends: ${misc:Depends},
+         ${python3:Depends},
+         adduser,
+         python3 (>= 3.11),
+         python3-cryptography,
+         python3-dbus-fast,
+         python3-pyee,
+         bluez
+Enhances: waydroid
+Description: Bluetooth for Android in Waydroid next to the host's
+ Without it, Android in Waydroid either has no Bluetooth or takes the
+ host's controller away for as long as its Bluetooth is on. With it the
+ host keeps the controller, and Android gets an emulated one whose devices
+ are the host's: what the host's BlueZ sees and connects, Android scans,
+ connects and pairs through it (Bluetooth Low Energy: scanning, GATT,
+ pairing). Audio stays with the host, which already plays Android's sound.
+ .
+ waydroid-bt-broker (in the waydroid package) starts it for each Android
+ Bluetooth session, as the user waydroid-bt-proxy. It includes Bumble, the
+ Bluetooth stack it is built on.

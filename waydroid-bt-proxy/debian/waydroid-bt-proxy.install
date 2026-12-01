@@ -1,0 +1,3 @@
+bin/waydroid-bt-proxy usr/libexec
+btproxy usr/lib/waydroid-bt-proxy
+bumble/bumble usr/lib/waydroid-bt-proxy

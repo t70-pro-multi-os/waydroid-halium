@@ -29,6 +29,7 @@ class BlueZError(Exception):
     def __init__(self, name: str, text: str = ""):
         super().__init__(f"{name}: {text}" if text else name)
         self.name = name
+        self.text = text
 
 
 def unwrap(value: Any) -> Any:

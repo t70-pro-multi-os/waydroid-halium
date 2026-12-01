@@ -1,0 +1,3 @@
+[submodule "waydroid-bt-proxy/bumble"]
+	path = waydroid-bt-proxy/bumble
+	url = https://github.com/google/bumble.git

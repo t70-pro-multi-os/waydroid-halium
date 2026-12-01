@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+# The proxy reads what Android's Bluetooth stack sends: not as root. The
+# broker starts it as this user when the user is there.
+if [ "$1" = configure ] && ! getent passwd waydroid-bt-proxy > /dev/null; then
+    adduser --system --group --quiet --no-create-home --home /nonexistent \
+        --gecos "Waydroid Bluetooth proxy" waydroid-bt-proxy
+fi
+
+#DEBHELPER#

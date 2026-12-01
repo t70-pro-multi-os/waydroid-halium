@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """waydroid-bt-broker's shared mode with the real proxy process: a client
 speaking the HAL's protocol ("open 0", answer "ok" with a socket over
-SCM_RIGHTS) gets a working controller, and closing the connection ends the
-proxy. The mock BlueZ stands in for the host's.
+SCM_RIGHTS) gets a working controller, the proxy gets its state directory
+(a bond's keys land there), and closing the connection ends the proxy. The
+mock BlueZ stands in for the host's.
 
     python3 tests/test_broker.py <path to waydroid-bt-broker>
 """
@@ -27,6 +28,7 @@ from bumble import hci
 from bumble.core import PhysicalTransport
 from bumble.device import Device, Peer
 from bumble.host import Host
+from bumble.pairing import PairingConfig
 from bumble.transport.common import StreamPacketSink, StreamPacketSource
 from dbus_fast.aio import MessageBus
 
@@ -82,6 +84,7 @@ async def main(broker_path: str) -> int:
         broker = importlib.util.module_from_spec(spec)
         loader.exec_module(broker)
         broker.MODE_FILE = os.path.join(tmp, "mode")      # absent: shared
+        broker.STATE_DIR = os.path.join(tmp, "state")
         check("shared is the default with the proxy installed", broker.Broker.shared())
 
         path = os.path.join(tmp, "broker.sock")
@@ -98,20 +101,30 @@ async def main(broker_path: str) -> int:
         transport, source = await loop.create_connection(StreamPacketSource, sock=socket.socket(fileno=fd))
         android = Device(name="android", address=hci.Address("F0:00:00:00:00:01"),
                          host=Host(source, StreamPacketSink(transport)))
+        android.pairing_config_factory = lambda _connection: PairingConfig(sc=True, mitm=False, bonding=True)
         await asyncio.wait_for(android.power_on(), 20)
+        check("the proxy has its state directory, for it alone",
+              os.path.isdir(broker.STATE_DIR) and stat.S_IMODE(os.stat(broker.STATE_DIR).st_mode) == 0o700)
         seen = {}
         android.on("advertisement", lambda adv: seen.setdefault(str(adv.address).split("/")[0], adv))
         await android.start_scanning()
         await until(lambda: WATCH in seen, 10)
         check("through the broker, Android sees the host's device", WATCH in seen)
         await android.stop_scanning()
-        connection = await asyncio.wait_for(android.connect(seen[WATCH].address, transport=PhysicalTransport.LE), 15)
+        connection = await asyncio.wait_for(
+            android.connect(seen[WATCH].address, transport=PhysicalTransport.LE,
+                            own_address_type=hci.OwnAddressType.PUBLIC), 15)
         peer = Peer(connection)
         await peer.discover_services()
         service = next(s for s in peer.services if str(s.uuid).lower().startswith("180d") or "180d" in str(s.uuid).lower())
         await service.discover_characteristics()
         value = await peer.read_value(service.characteristics[0])
         check("and reads from it", bytes(value) == b"\x02")
+        await asyncio.wait_for(connection.pair(), 15)
+        keys = os.path.join(broker.STATE_DIR, "keys.json")
+        await until(lambda: os.path.exists(keys), 5)
+        check("pairing leaves the bond's keys in the state directory, readable by the owner only",
+              os.path.exists(keys) and stat.S_IMODE(os.stat(keys).st_mode) == 0o600)
         check("the adapter stayed with the host (never powered off)",
               not any(c[0] in ("power_off",) for c in mock.calls))
 

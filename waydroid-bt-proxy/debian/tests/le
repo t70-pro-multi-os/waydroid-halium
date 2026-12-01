@@ -1,0 +1,4 @@
+#!/bin/sh
+# The installed Bumble and its dependencies; the proxy and the tests of the source
+set -e
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/usr/lib/waydroid-bt-proxy python3 tests/test_le.py

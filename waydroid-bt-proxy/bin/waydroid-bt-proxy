@@ -1,0 +1,11 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""waydroid-bt-proxy: see btproxy/__main__.py. Bumble comes with the package,
+in the same private directory (it is not a system-wide Python module)."""
+import sys
+
+sys.path.insert(0, "/usr/lib/waydroid-bt-proxy")
+
+from btproxy.__main__ import main  # noqa: E402
+
+sys.exit(main())

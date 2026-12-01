@@ -1,0 +1,21 @@
+waydroid-bt-proxy (0.2) unstable; urgency=medium
+
+  * Pairing: Android pairs with a proxy (just works) once the host has
+    paired with the real device (org.bluez.Device1.Pair; the host's own
+    agent asks what the device wants asked). The keys of Android's bonds are
+    kept (--state), so a bond outlives the proxy. Android may pair again on
+    the same link after a failure.
+  * BlueZ's GATT errors reach Android as the ATT errors they stand for; "Not
+    paired" as insufficient authentication, which makes Android pair.
+  * Packaged: /usr/libexec/waydroid-bt-proxy with Bumble (the submodule, at
+    c58b8f6) in /usr/lib/waydroid-bt-proxy, and a system user for it.
+  * tests/test_pairing.py; both tests run at build time and as autopkgtest.
+
+ -- lexia lim <limlexia@gmail.com>  Wed, 02 Dec 2026 08:30:00 +0900
+
+waydroid-bt-proxy (0.1) unstable; urgency=medium
+
+  * Bluetooth Low Energy: the host's devices on a virtual link for Android
+    (scan, connect, GATT client through BlueZ's D-Bus API).
+
+ -- lexia lim <limlexia@gmail.com>  Tue, 01 Dec 2026 20:00:00 +0900

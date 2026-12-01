@@ -1,0 +1,29 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: waydroid-bt-proxy
+Source: https://github.com/t70-pro-multi-os/waydroid-halium
+
+Files: *
+Copyright: 2026 lexia lim <limlexia@gmail.com>
+License: GPL-3+
+
+Files: bumble/*
+Copyright: 2021-2026 Google LLC
+License: Apache-2.0
+Comment: Bumble, https://github.com/google/bumble, a git submodule at the
+ commit the changelog names.
+
+License: GPL-3+
+ This program is free software: you can redistribute it and/or modify it
+ under the terms of the GNU General Public License as published by the Free
+ Software Foundation, either version 3 of the License, or (at your option)
+ any later version.
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 3 can be found in /usr/share/common-licenses/GPL-3.
+
+License: Apache-2.0
+ Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ use this file except in compliance with the License.
+ .
+ On Debian systems, the complete text of the Apache License, Version 2.0 can
+ be found in /usr/share/common-licenses/Apache-2.0.

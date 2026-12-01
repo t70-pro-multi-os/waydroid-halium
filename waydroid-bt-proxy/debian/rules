@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+%:
+	dh $@ --with python3
+
+# Against a mock BlueZ on a private bus; no radio. Bumble is the submodule.
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$(CURDIR)/bumble python3 tests/test_le.py
+	PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$(CURDIR)/bumble python3 tests/test_pairing.py
+endif
+
+override_dh_install:
+	dh_install -X__pycache__
+
+# The package's own directory: not a module for other programs
+override_dh_python3:
+	dh_python3 /usr/lib/waydroid-bt-proxy
