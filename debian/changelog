@@ -1,3 +1,16 @@
+waydroid (1.6.3-0ubports1+t70pro19) unstable; urgency=medium
+
+  * d/manager: the polkit actions of waydroid-manager-helper are named for
+    what they are, not after one device: id.waydro.manager.manage,
+    .clear-app and .reset, in /usr/share/polkit-1/actions/
+    id.waydro.manager.policy and /usr/share/polkit-1/rules.d/
+    id.waydro.manager.rules (vendor "Waydroid"). pkexec finds the action by
+    the helper's path and first argument, so Settings > Android
+    (lomiri-system-settings) runs it as before; nothing kept the old names
+    outside these two files.
+
+ -- lexia lim <limlexia@gmail.com>  Tue, 01 Dec 2026 21:44:19 +0900
+
 waydroid (1.6.3-0ubports1+t70pro18) unstable; urgency=medium
 
   * d/manager: waydroid-manager-helper no longer writes or deletes in the

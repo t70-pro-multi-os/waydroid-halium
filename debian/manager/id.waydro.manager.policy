@@ -4,10 +4,10 @@
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <!-- Settings > Android (waydroid-manager-helper, run by pkexec) -->
 <policyconfig>
-  <vendor>Waydroid for the Teclast T70 Pro</vendor>
+  <vendor>Waydroid</vendor>
   <vendor_url>https://github.com/t70-pro-multi-os/waydroid-packaging</vendor_url>
 
-  <action id="org.t70pro.waydroid.manage">
+  <action id="id.waydro.manager.manage">
     <description>Change Android (Waydroid) settings</description>
     <description xml:lang="ko">Android(Waydroid) 설정 바꾸기</description>
     <message>Authentication is required to change Android settings</message>
@@ -20,7 +20,7 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/waydroid-manager-helper</annotate>
   </action>
 
-  <action id="org.t70pro.waydroid.clear-app">
+  <action id="id.waydro.manager.clear-app">
     <description>Clear an Android app's data</description>
     <description xml:lang="ko">Android 앱 데이터 지우기</description>
     <message>Authentication is required to clear an Android app's data</message>
@@ -34,7 +34,7 @@
     <annotate key="org.freedesktop.policykit.exec.argv1">clear-app</annotate>
   </action>
 
-  <action id="org.t70pro.waydroid.reset">
+  <action id="id.waydro.manager.reset">
     <description>Reset Android (Waydroid) to a first start</description>
     <description xml:lang="ko">Android(Waydroid) 초기화</description>
     <message>Authentication is required to erase all Android apps and data</message>

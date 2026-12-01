@@ -16,9 +16,9 @@
   waydroid-manager-helper clear-app PACKAGE        (polkit: password)
   waydroid-manager-helper reset                    (polkit: password)
 
-polkit: org.t70pro.waydroid.manage (the device's administrator, local and
-active, without a password), org.t70pro.waydroid.clear-app and
-org.t70pro.waydroid.reset (password every time). Every argument is checked
+polkit: id.waydro.manager.manage (the device's administrator, local and
+active, without a password), id.waydro.manager.clear-app and
+id.waydro.manager.reset (password every time). Every argument is checked
 against a fixed list or pattern; nothing from the caller reaches a shell.
 """
 import configparser

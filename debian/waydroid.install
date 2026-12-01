@@ -6,5 +6,5 @@ debian/bt/waydroid-bluetooth /usr/bin
 debian/bt/waydroid-bt-broker.socket /lib/systemd/system
 debian/bt/waydroid-bt-broker.service /lib/systemd/system
 debian/manager/waydroid-manager-helper /usr/libexec
-debian/manager/org.t70pro.waydroid.policy /usr/share/polkit-1/actions
-debian/manager/org.t70pro.waydroid.rules /usr/share/polkit-1/rules.d
+debian/manager/id.waydro.manager.policy /usr/share/polkit-1/actions
+debian/manager/id.waydro.manager.rules /usr/share/polkit-1/rules.d
