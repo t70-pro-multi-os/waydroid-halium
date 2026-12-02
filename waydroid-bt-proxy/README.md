@@ -30,9 +30,8 @@ emulated one whose devices are the host's:
 - Audio stays with the host: Waydroid's sound already plays through the
   host's audio server, so a headset connected on the host carries it.
 
-Status: LE (scan, connect, GATT client, pairing) works against a mock BlueZ;
-classic (SDP, RFCOMM, L2CAP) and LE peripheral roles are next. Not yet tried
-on a device.
+Supported: LE scan, connect, GATT client and pairing. Not supported: classic
+(SDP, RFCOMM, L2CAP) and LE peripheral roles.
 
 Limits of pairing as it is: Android waits 30 s for its pairing request, so a
 host pairing that needs longer (the user is still typing a passkey) fails on
@@ -71,8 +70,8 @@ No radio needed; a private `dbus-daemon` with a mock BlueZ:
     PYTHONPATH=bumble python3 tests/test_pairing.py
     PYTHONPATH=bumble python3 tests/test_broker.py /path/to/waydroid-bt-broker
 
-They pass with the versions Ubuntu 26.04 has (dbus-fast 4.0.0, pyee 13.0.0,
-cryptography 46.0.5) and with current ones.
+They need dbus-fast 4.0.0, pyee 13.0.0 and cryptography 46.0.5 (the versions
+Ubuntu 26.04 has) or later.
 
 ## License
 

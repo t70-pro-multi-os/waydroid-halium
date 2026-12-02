@@ -5,6 +5,6 @@ Each directory is one Debian source package (or packaging) with its own
 its directory. Upstream changes come in with
 `git subtree pull --prefix=<directory> <upstream> <branch>`.
 
-| Directory | From |
+| Directory | What |
 |---|---|
-| `waydroid-bt-proxy/` | t70-pro-multi-os/waydroid-bt-proxy (archived) |
+| `waydroid-bt-proxy/` | Bluetooth for Android in Waydroid next to the host's |
